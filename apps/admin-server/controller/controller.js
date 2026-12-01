@@ -382,6 +382,16 @@ exports.updateBooking = async (req, res, next) => {
   }
 };
 
+// Change date: the booking moves to another date of the same trip
+exports.moveBooking = async (req, res, next) => {
+  try {
+    const data = await bookingManager.moveBooking(req.admin, idParam(req), req.body || {});
+    return res.status(200).json({ success: true, message: 'Booking date changed', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 exports.addBookingPayment = async (req, res, next) => {
   try {
     const data = await bookingManager.addBookingPayment(req.admin, idParam(req), req.body || {});

@@ -134,7 +134,7 @@ class Cmds {
   }
 
   async getTripForPricing(tripId) {
-    return (await executeQuery(sqlQueries.getTripForPricing, [tripId]))?.[0] || null;
+    return (await withoutNewColumn(sqlQueries.getTripForPricing, [tripId]))?.[0] || null;
   }
 
   // trip id -> its active price options [{ id, label, price }].

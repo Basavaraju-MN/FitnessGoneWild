@@ -1,4 +1,4 @@
-import { useEffect, useState, lazy, Suspense } from 'react';
+import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import '../../styles/trekdetails.css';
 import '../../styles/places.css';
 import { MapPin } from 'lucide-react';
@@ -28,6 +28,36 @@ export default function TrekDetails({ trek, onBack }) {
   const [currentImage, setCurrentImage] = useState(0);
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [activeTab, setActiveTab] = useState('itinerary');
+
+  // The tab bar stays pinned under the site header while the tab's content
+  // scrolls (CSS: .details-tab-buttons, top: --site-header-h). The header
+  // and the fixed bottom bar are measured, so it lines up on every screen,
+  // and the floating contact buttons sit above the bottom bar.
+  const tabsSectionRef = useRef(null);
+  useEffect(() => {
+    // (--site-header-h comes from the header itself, Header.jsx)
+    const root = document.documentElement;
+    const bar = document.querySelector('.trek-details-action-bar');
+    if (!bar) return undefined;
+    const measure = () => root.style.setProperty('--trek-action-bar-h', `${Math.round(bar.getBoundingClientRect().height)}px`);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
+
+  // Another tab while scrolled down inside the tabs: show it from its top
+  const openTab = (name) => {
+    setActiveTab(name);
+    const section = tabsSectionRef.current;
+    if (!section) return;
+    const headerHeight = document.querySelector('.site-header')?.getBoundingClientRect().height || 0;
+    const top = section.getBoundingClientRect().top;
+    if (top < headerHeight) {
+      window.scrollTo({ top: window.scrollY + top - headerHeight, behavior: 'smooth' });
+    }
+  };
 
   // Meta: someone viewed this trip
   useEffect(() => {
@@ -522,7 +552,7 @@ export default function TrekDetails({ trek, onBack }) {
         {/* TABS */}
         {/* ================================= */}
 
-        <section className="trek-details-tabs">
+        <section className="trek-details-tabs" ref={tabsSectionRef}>
 
           <div className="details-tab-buttons">
 
@@ -534,7 +564,7 @@ export default function TrekDetails({ trek, onBack }) {
                   : 'details-tab'
               }
               onClick={() =>
-                setActiveTab('itinerary')
+                openTab('itinerary')
               }
             >
               Itinerary
@@ -548,7 +578,7 @@ export default function TrekDetails({ trek, onBack }) {
                   : 'details-tab'
               }
               onClick={() =>
-                setActiveTab('pricing')
+                openTab('pricing')
               }
             >
               Pricing
@@ -562,10 +592,12 @@ export default function TrekDetails({ trek, onBack }) {
                   : 'details-tab'
               }
               onClick={() =>
-                setActiveTab('inclusion')
+                openTab('inclusion')
               }
             >
-              Inclusion & Exclusion
+              {/* Phones: a short label, so all tabs fit on one row */}
+              <span className="tab-long">Inclusion & Exclusion</span>
+              <span className="tab-short">Inclusions</span>
             </button>
 
             {hasTerms && (
@@ -577,10 +609,11 @@ export default function TrekDetails({ trek, onBack }) {
                     : 'details-tab'
                 }
                 onClick={() =>
-                  setActiveTab('terms')
+                  openTab('terms')
                 }
               >
-                Terms & Policies
+                <span className="tab-long">Terms & Policies</span>
+                <span className="tab-short">Terms</span>
               </button>
             )}
 

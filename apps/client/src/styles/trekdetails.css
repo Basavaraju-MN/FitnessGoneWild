@@ -186,6 +186,9 @@
   margin-top: 25px;
   border-radius: 18px;
   overflow: hidden;
+  /* clip: still rounds the corners, but (unlike hidden) lets the tab bar
+     stay pinned while the page scrolls */
+  overflow: clip;
 }
 
 .details-tab-buttons {
@@ -670,4 +673,38 @@
 @media (max-width: 768px) {
   .trek-quick-answers { padding: 22px 20px; }
   .trek-quick-answers h2 { font-size: 1.3rem; }
+}
+
+/* =========================================
+   TAB BAR PINNED UNDER THE HEADER
+   Itinerary / Pricing / Inclusion & Exclusion stay at the top while their
+   content scrolls (computers and phones). --site-header-h and
+   --trek-action-bar-h are measured in TrekDetails.jsx.
+========================================= */
+.details-tab-buttons {
+  position: sticky;
+  top: var(--site-header-h, 94px);
+  z-index: 20;
+  box-shadow: 0 8px 16px -12px rgba(18, 63, 53, .35);
+}
+
+/* Floating contact buttons above the fixed bottom bar on trek pages */
+body:has(.trek-details-action-bar) .floating-socials {
+  bottom: calc(var(--trek-action-bar-h, 76px) + 14px);
+}
+
+/* Phones: every tab on ONE row (short labels), so the pinned bar stays small */
+.details-tab .tab-short { display: none; }
+@media (max-width: 768px) {
+  .details-tab-buttons {
+    display: grid;
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 8px;
+  }
+  .details-tab { text-align: center; padding: 11px 4px; font-size: 12.5px; white-space: nowrap; }
+  .details-tab .tab-long { display: none; }
+  .details-tab .tab-short { display: inline; }
 }

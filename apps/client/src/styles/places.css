@@ -402,3 +402,89 @@
   #trips .tabs { gap: 6px; }
   #trips .content-grid { margin-top: 22px; }
 }
+
+/* =========================================
+   CATEGORY TABS: a one-row slider between two arrows, as wide as the
+   search bar. ‹ fixed at the left end, › at the right end; › / ‹ move the
+   row along by one category (smooth slide). The window between the arrows
+   is exactly as wide as the whole categories in it (TrekCategories.jsx), so
+   none is ever cut in half. All fit: no arrows, centred.
+========================================= */
+.tabs-carousel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+/* Same width as the search bar above it (#trips .trek-filter-bar) */
+#trips .tabs-carousel {
+  width: min(1500px, calc(100vw - 32px));
+  margin-left: calc(50% - min(750px, 50vw - 16px));
+}
+.tabs-window { flex: 1 1 auto; min-width: 0; display: flex; justify-content: center; }
+.tabs-viewport {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 0;
+  transition: width .35s ease;
+}
+.tabs.tabs-track {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 8px;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  transition: transform .35s ease;
+}
+.tabs-track .tab { flex: 0 0 auto; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .tabs-viewport, .tabs.tabs-track { transition: none; }
+}
+
+/* Hidden arrow used only to measure */
+.tabs-measure { position: absolute; top: 0; left: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.tabs-measure .tabs-nav { display: block; }
+
+/* The arrows */
+.tabs-nav {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--forest);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+.tabs-nav:hover:not(:disabled) { background: var(--forest); border-color: var(--forest); color: #fff; transform: none; box-shadow: none; }
+.tabs-nav:disabled { opacity: .35; cursor: default; }
+.tabs-nav:disabled:hover { background: var(--paper); transform: none; box-shadow: none; }
+.tabs-nav:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+/* Phones: full width like the bar, smaller arrows (the phone rules above
+   make .tabs scroll edge to edge; this slider does not scroll) */
+@media (max-width: 620px) {
+  .tabs-carousel { gap: 6px; }
+  #trips .tabs-carousel { width: 100%; margin-left: 0; }
+  #trips .tabs.tabs-track { margin: 0; padding: 0; overflow: visible; width: max-content; }
+  .tabs-nav { width: 34px; height: 34px; }
+  /* Room for two categories: the trip count only on the chosen one */
+  .tabs-track .tab:not(.active) em { display: none; }
+}
+
+/* Category row pinned under the header while the trips scroll (like the
+   tabs on a trek page). The page colour behind it hides the cards that
+   scroll underneath. --site-header-h is measured by Header.jsx. */
+#trips .tabs-carousel {
+  position: sticky;
+  top: var(--site-header-h, 94px);
+  z-index: 30;
+  background: var(--mist);
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
