@@ -29,11 +29,6 @@ const queries = {
           ORDER BY is_featured DESC, featured_order, name`,
   settings: "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('business_name','contact_phone','contact_email','business_address')",
   faq: 'SELECT question, answer FROM faq ORDER BY id',
-  // The first hero the website shows (same order and rule as Hero.jsx)
-  firstHero: `SELECT image_path FROM hero_slides
-              WHERE is_active = 1 AND image_path IS NOT NULL AND image_path <> ''
-                AND headline_line1 IS NOT NULL AND headline_line1 <> ''
-              ORDER BY sort_order, id LIMIT 1`,
 };
 
 const esc = (text) => String(text ?? '')
@@ -186,14 +181,20 @@ function homePage(clientDist) {
           publishedTrips(),
           executeQuery(queries.faq).catch(() => []),
           business(base),
-          executeQuery(queries.firstHero).catch(() => []),
+          require('../components/trekDetails').getHero().catch(() => ({})),
         ]);
+        // The admin's hero slides go into the page itself (#hero-data, read by
+        // Hero.jsx), so the right headline shows at once instead of the built-in
+        // one being replaced when /api/hero answers. A data block, not a script:
+        // the Content-Security-Policy allows it.
+        const heroData = hero?.success ? hero.data : null;
         // The hero photo is the biggest thing on the page: the browser starts
-        // downloading it now, not only after the script and /api/hero have loaded
-        const heroPhoto = hero?.[0]?.image_path;
+        // downloading it now (same first hero as Hero.jsx shows)
+        const heroPhoto = (heroData?.heroes || []).find((h) => h.image_path && h.headline_line1)?.image_path;
         const url = `${base}/`;
         const head = [
           ...(heroPhoto ? heroPreloads(heroPhoto) : []),
+          ...(heroData ? [`<script type="application/json" id="hero-data">${JSON.stringify(heroData).replace(/</g, '\\u003c')}</script>`] : []),
           ...shareTags({ title: HOME_TITLE, description: HOME_DESCRIPTION, image: `${base}/images/hero1.jpg`, url }),
           jsonLd({
             '@context': 'https://schema.org',

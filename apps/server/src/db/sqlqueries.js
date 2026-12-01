@@ -23,7 +23,8 @@ const sqlqueries = {
       t.badge_text,
       t.badge_style,
       t.is_featured,
-      /*incat*/ t.featured_in_category,
+      /*newcol*/ t.featured_in_category,
+      /*newcol*/ t.search_names,
       t.featured_label,
       t.featured_order,
       t.status,
@@ -39,7 +40,7 @@ const sqlqueries = {
     LIMIT 1
   `,
   // A category's trips. Featured trips only when the admin ticked "Also show
-  // in its category" (trips.featured_in_category); /*incat*/ lines are left
+  // in its category" (trips.featured_in_category); /*newcol*/ lines are left
   // out until that column exists (dbops.withoutNewColumn)
   getTrekDetails: `
     SELECT
@@ -62,7 +63,8 @@ const sqlqueries = {
       t.badge_text,
       t.badge_style,
       t.is_featured,
-      /*incat*/ t.featured_in_category,
+      /*newcol*/ t.featured_in_category,
+      /*newcol*/ t.search_names,
       t.featured_label,
       t.featured_order,
       t.status,
@@ -74,7 +76,7 @@ const sqlqueries = {
     LEFT JOIN inclusion_exclusion ie ON ie.trip_id = t.id
     WHERE t.category_id = ?
       AND (COALESCE(t.is_featured, 0) = 0
-        /*incat*/ OR t.featured_in_category = 1
+        /*newcol*/ OR t.featured_in_category = 1
       )
       AND t.status = 'published'
     GROUP BY t.id
@@ -101,7 +103,8 @@ const sqlqueries = {
       t.badge_text,
       t.badge_style,
       t.is_featured,
-      /*incat*/ t.featured_in_category,
+      /*newcol*/ t.featured_in_category,
+      /*newcol*/ t.search_names,
       t.featured_label,
       t.featured_order,
       t.status,
@@ -167,7 +170,7 @@ const sqlqueries = {
       t.id AS trip_id,
       t.category_id,
       t.is_featured,
-      /*incat*/ t.featured_in_category,
+      /*newcol*/ t.featured_in_category,
       r.id AS region_id,
       r.slug AS region_slug,
       r.name AS region_name,

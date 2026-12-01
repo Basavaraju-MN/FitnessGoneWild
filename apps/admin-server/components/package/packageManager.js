@@ -13,17 +13,19 @@ const {
   logActivity,
 } = require('../../utils/http');
 const { cleanRichText, plainText } = require('./richText');
-const featuredSchema = require('./featuredSchema');
+const tripSchema = require('./tripSchema');
 
-// "Also show in its category" is saved only once its column exists, so a
-// trip can always be saved (the column is added when the server starts)
-async function withFeaturedColumn(data) {
-  if (data.featured_in_category === undefined) return data;
+// "Also show in its category" and "Other names people search" are saved only
+// once their columns exist, so a trip can always be saved (the columns are
+// added when the server starts)
+const NEW_COLUMNS = ['featured_in_category', 'search_names'];
+async function withNewColumns(data) {
+  if (!NEW_COLUMNS.some((key) => data[key] !== undefined)) return data;
   try {
-    await featuredSchema.ensureSchema();
+    await tripSchema.ensureSchema();
   } catch (error) {
-    console.error('Featured trips column missing, setting not saved:', error?.message || error);
-    delete data.featured_in_category;
+    console.error('Trip columns missing, new settings not saved:', error?.message || error);
+    NEW_COLUMNS.forEach((key) => delete data[key]);
   }
   return data;
 }
@@ -31,7 +33,7 @@ async function withFeaturedColumn(data) {
 const BLURB_MAX = 300; // characters of text in the short description
 
 const TRIP_FIELDS = [
-  'slug', 'name', 'category_id', 'region_id', 'blurb', 'description', 'itinerary',
+  'slug', 'name', 'search_names', 'category_id', 'region_id', 'blurb', 'description', 'itinerary',
   'duration_label', 'duration_days', 'difficulty', 'distance_label',
   'price', 'without_transport_price', 'with_transport_price', 'price_note',
   'badge_text', 'badge_style', 'is_featured', 'featured_in_category', 'featured_label',
@@ -50,6 +52,11 @@ function cleanTrip(body) {
 
   if (data.is_featured !== undefined) data.is_featured = data.is_featured ? 1 : 0;
   if (data.featured_in_category !== undefined) data.featured_in_category = Number(data.featured_in_category) ? 1 : 0;
+  // "Netravathi, Nethravathi": plain text, comma separated
+  if (data.search_names !== undefined) {
+    data.search_names = String(data.search_names || '').replace(/[<>"]/g, '').split(/[,\r\n]/)
+      .map((s) => s.trim()).filter(Boolean).join(', ').slice(0, 200) || null;
+  }
   if (data.region_id !== undefined) data.region_id = Number(data.region_id) || null;
 
   // Rich text from the editor: cleaned HTML (formatting kept)
@@ -296,7 +303,7 @@ async function getTrip(id) {
 
 async function createTrip(admin, body) {
   requireFields(body, ['slug', 'name', 'category_id', 'region_id', 'blurb', 'duration_label', 'price']);
-  const data = await withFeaturedColumn(cleanTrip(body));
+  const data = await withNewColumns(cleanTrip(body));
   const pickups = checkPickupPoints(body.pickup_points);
   const priceOptions = checkPriceOptions(body.price_options);
   const terms = checkTerms(body);
@@ -314,7 +321,7 @@ async function createTrip(admin, body) {
 
 async function updateTrip(admin, id, body) {
   const trip = await findTrip(id);
-  const data = await withFeaturedColumn(cleanTrip(body));
+  const data = await withNewColumns(cleanTrip(body));
   const pickups = checkPickupPoints(body.pickup_points);
   const priceOptions = checkPriceOptions(body.price_options);
   const terms = checkTerms(body);

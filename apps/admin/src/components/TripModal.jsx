@@ -369,6 +369,14 @@ export default function TripModal({ tripId, categories, onClose, onSaved }) {
               </div>
 
               <div className="field full">
+                <label>Other names people search</label>
+                {input('search_names', { placeholder: 'Netravathi, Nethravathi Peak', maxLength: 200 })}
+                <small className="muted">
+                  Other spellings or names, separated by commas. Shown on the trek page so Google finds it for these words too.
+                </small>
+              </div>
+
+              <div className="field full">
                 <label>Short description *</label>
                 <RichTextEditor
                   simple

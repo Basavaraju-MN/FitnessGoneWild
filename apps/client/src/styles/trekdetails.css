@@ -653,3 +653,21 @@
     text-align: center;
   }
 }
+
+/* Other names people search, under the trek name (admin: "Other names people search") */
+.details-aka { margin: -8px 0 12px; font-size: 14px; color: #64746f; }
+
+/* Quick answers ("… price", "how difficult…"), below the tabs */
+.trek-quick-answers { background: #fff; padding: 36px 45px; border-radius: 18px; margin-top: 25px; }
+.trek-quick-answers h2 { color: #123f35; margin: 0 0 14px; font-size: 1.6rem; }
+.trek-quick-answers details { border-top: 1px solid #e3ebe6; padding: 12px 0; }
+.trek-quick-answers details:last-child { border-bottom: 1px solid #e3ebe6; }
+.trek-quick-answers summary { cursor: pointer; font-weight: 700; color: #123f35; list-style: none; position: relative; padding-right: 28px; }
+.trek-quick-answers summary::-webkit-details-marker { display: none; }
+.trek-quick-answers summary::after { content: '+'; position: absolute; right: 0; top: -2px; font-size: 1.3rem; color: #f28c28; }
+.trek-quick-answers details[open] summary::after { content: '–'; }
+.trek-quick-answers details p { margin: 8px 0 0; color: #555; line-height: 1.6; }
+@media (max-width: 768px) {
+  .trek-quick-answers { padding: 22px 20px; }
+  .trek-quick-answers h2 { font-size: 1.3rem; }
+}
