@@ -12,8 +12,15 @@ import { trackStartBooking } from '../../utils/metaPixel';
 
 const GST_RATE = 0.05;
 
-// Advance to reserve a slot, per ticket. GST is charged on the advance.
+// Advance to reserve a slot, per ticket (GST is charged on the advance):
+// the trip's own amount (admin trip form; 0 = no reserving), else ₹1,500.
+// Same rule as advancePerTicket in the server's couponRules.js.
 const ADVANCE_PER_TICKET = 1500;
+const advancePerTicket = (trek) => {
+  const own = trek?.advance_per_ticket;
+  if (own === null || own === undefined || own === '') return ADVANCE_PER_TICKET;
+  return Math.max(0, Number(own) || 0);
+};
 
 // YYYY-MM-DD in local time. toISOString() uses UTC, which in India
 // gives the previous day for a local midnight date.
@@ -394,8 +401,10 @@ export default function BookingModal({
 
   const total = subtotal + gst - discount;
 
+  const perTicketAdvance = advancePerTicket(trek);
+
   const advanceSubtotal =
-    ADVANCE_PER_TICKET * totalTickets;
+    perTicketAdvance * totalTickets;
 
   const advanceGst = advanceSubtotal * GST_RATE;
 
@@ -403,7 +412,7 @@ export default function BookingModal({
 
   // Advance only makes sense when it is less than the full price
   const canPayAdvance =
-    totalTickets > 0 && advanceTotal < total;
+    totalTickets > 0 && perTicketAdvance > 0 && advanceTotal < total;
 
   const isAdvance =
     paymentType === 'advance' && canPayAdvance;
@@ -1071,7 +1080,7 @@ export default function BookingModal({
                   <span className="reserve-toggle-text">
                     Reserve your slot
                     <small>
-                      Pay ₹{ADVANCE_PER_TICKET.toLocaleString('en-IN')} × {totalTickets} ticket
+                      Pay ₹{perTicketAdvance.toLocaleString('en-IN')} × {totalTickets} ticket
                       {totalTickets > 1 ? 's' : ''} + 5% GST now
                       {' '}(₹{advanceTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}),
                       balance before the trek

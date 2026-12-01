@@ -4,11 +4,14 @@
 //                         the website (1), or only in Featured trips (0)
 //   search_names          other names people search for the trip, e.g.
 //                         "Netravathi, Nethravathi" (shown on its page, for Google)
+//   advance_per_ticket    "Reserve your slot" amount per ticket (+GST);
+//                         empty = the usual ₹1,500, 0 = no reserving
 const { executeQuery } = require('../../db/connection');
 
 const COLUMNS = [
   ['featured_in_category', 'ALTER TABLE trips ADD COLUMN featured_in_category TINYINT(1) NOT NULL DEFAULT 0 AFTER is_featured'],
   ['search_names', 'ALTER TABLE trips ADD COLUMN search_names VARCHAR(200) NULL AFTER name'],
+  ['advance_per_ticket', 'ALTER TABLE trips ADD COLUMN advance_per_ticket DECIMAL(10,2) NULL AFTER price_note'],
 ];
 
 const hasColumn = `

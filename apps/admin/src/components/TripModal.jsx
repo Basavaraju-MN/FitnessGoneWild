@@ -435,6 +435,13 @@ export default function TripModal({ tripId, categories, onClose, onSaved }) {
                 <label>Price note</label>
                 {input('price_note', { placeholder: 'per person, transport incl.' })}
               </div>
+              <div className="field">
+                <label>Reserve slot amount per ticket (₹) <span className="muted">(optional)</span></label>
+                {input('advance_per_ticket', { type: 'number', min: 0, step: '1', placeholder: '1500 (default)' })}
+                <small className="muted">
+                  Leave empty to use the default ₹1,500. Enter an amount to use that for this trip instead (+5% GST). 0 = no reserving.
+                </small>
+              </div>
 
               {!hasPriceOptions && (
                 <>

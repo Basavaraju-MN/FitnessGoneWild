@@ -25,6 +25,7 @@ const sqlqueries = {
       t.is_featured,
       /*newcol*/ t.featured_in_category,
       /*newcol*/ t.search_names,
+      /*newcol*/ t.advance_per_ticket,
       t.featured_label,
       t.featured_order,
       t.status,
@@ -65,6 +66,7 @@ const sqlqueries = {
       t.is_featured,
       /*newcol*/ t.featured_in_category,
       /*newcol*/ t.search_names,
+      /*newcol*/ t.advance_per_ticket,
       t.featured_label,
       t.featured_order,
       t.status,
@@ -105,6 +107,7 @@ const sqlqueries = {
       t.is_featured,
       /*newcol*/ t.featured_in_category,
       /*newcol*/ t.search_names,
+      /*newcol*/ t.advance_per_ticket,
       t.featured_label,
       t.featured_order,
       t.status,
@@ -140,7 +143,12 @@ const sqlqueries = {
     ORDER BY c.id DESC`,
   // A trek's own prices: the server works out what a booking costs
   // Only published treks can be booked
-  getTripForPricing: "SELECT id, category_id, price, without_transport_price, with_transport_price FROM trips WHERE id = ? AND status = 'published'",
+  // advance_per_ticket: the trip's reserve-slot amount (empty = the usual ₹1,500)
+  getTripForPricing: `
+    SELECT id, category_id, price, without_transport_price, with_transport_price,
+      /*newcol*/ advance_per_ticket,
+      status
+    FROM trips WHERE id = ? AND status = 'published'`,
   // Price options of treks (trip_price_options.sql), e.g. "Chennai to Chennai"
   getPriceOptionsForTrips: `
     SELECT o.id, o.trip_id, o.label, o.price

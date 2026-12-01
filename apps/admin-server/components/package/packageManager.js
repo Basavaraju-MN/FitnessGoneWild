@@ -18,7 +18,7 @@ const tripSchema = require('./tripSchema');
 // "Also show in its category" and "Other names people search" are saved only
 // once their columns exist, so a trip can always be saved (the columns are
 // added when the server starts)
-const NEW_COLUMNS = ['featured_in_category', 'search_names'];
+const NEW_COLUMNS = ['featured_in_category', 'search_names', 'advance_per_ticket'];
 async function withNewColumns(data) {
   if (!NEW_COLUMNS.some((key) => data[key] !== undefined)) return data;
   try {
@@ -35,7 +35,7 @@ const BLURB_MAX = 300; // characters of text in the short description
 const TRIP_FIELDS = [
   'slug', 'name', 'search_names', 'category_id', 'region_id', 'blurb', 'description', 'itinerary',
   'duration_label', 'duration_days', 'difficulty', 'distance_label',
-  'price', 'without_transport_price', 'with_transport_price', 'price_note',
+  'price', 'without_transport_price', 'with_transport_price', 'price_note', 'advance_per_ticket',
   'badge_text', 'badge_style', 'is_featured', 'featured_in_category', 'featured_label',
   'featured_order', 'status',
 ];
@@ -58,6 +58,13 @@ function cleanTrip(body) {
       .map((s) => s.trim()).filter(Boolean).join(', ').slice(0, 200) || null;
   }
   if (data.region_id !== undefined) data.region_id = Number(data.region_id) || null;
+  // Reserve slot amount per ticket: empty = the usual ₹1,500 (NULL), 0 = no reserving
+  if (data.advance_per_ticket !== undefined) {
+    const raw = String(data.advance_per_ticket ?? '').trim();
+    const amount = Number(raw);
+    if (raw && (!Number.isFinite(amount) || amount < 0)) throw badRequest('Reserve slot amount must be 0 or more');
+    data.advance_per_ticket = raw ? Math.round(amount * 100) / 100 : null;
+  }
 
   // Rich text from the editor: cleaned HTML (formatting kept)
   for (const key of ['blurb', 'description', 'itinerary']) {

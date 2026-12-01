@@ -4,8 +4,17 @@
 // the server always works it out again before taking the payment.
 
 const GST_RATE = 0.05;
-// Advance to reserve a slot, per ticket (plus GST), as on the booking pop-up
+// Advance to reserve a slot, per ticket (plus GST), when the trip has no
+// amount of its own (admin trip form: "Reserve slot amount per ticket")
 const ADVANCE_PER_TICKET = 1500;
+
+// The trip's reserve-slot amount per ticket: its own (0 = no reserving for
+// this trip), else ADVANCE_PER_TICKET. The booking pop-up has the same rule.
+function advancePerTicket(trip) {
+  const own = trip?.advance_per_ticket;
+  if (own === null || own === undefined || own === '') return ADVANCE_PER_TICKET;
+  return Math.max(0, Number(own) || 0);
+}
 // Backpacking (category 3) is sold only with transportation
 const WITH_TRANSPORT_ONLY_CATEGORY_IDS = [3];
 
@@ -118,13 +127,14 @@ function couponDiscount(coupon, { tripId, people, subtotal, today = todayInIndia
 
 /**
  * What the customer pays: trip price + GST on it, minus the coupon discount,
- * and the advance (₹1500 a ticket + GST) when they chose to reserve a slot.
+ * and the advance (the trip's amount a ticket + GST, see advancePerTicket)
+ * when they chose to reserve a slot.
  */
-function bookingAmounts({ subtotal, discount = 0, people, paymentType }) {
+function bookingAmounts({ subtotal, discount = 0, people, paymentType, perTicket = ADVANCE_PER_TICKET }) {
   const gst = toMoney(subtotal * GST_RATE);
   const total = toMoney(subtotal + gst - discount);
-  const advanceTotal = toMoney(ADVANCE_PER_TICKET * people * (1 + GST_RATE));
-  const isAdvance = paymentType === 'advance' && people > 0 && advanceTotal < total;
+  const advanceTotal = toMoney(perTicket * people * (1 + GST_RATE));
+  const isAdvance = paymentType === 'advance' && people > 0 && perTicket > 0 && advanceTotal < total;
   const payableNow = isAdvance ? advanceTotal : total;
   return { gst, total, isAdvance, payableNow, balanceDue: toMoney(total - payableNow) };
 }
@@ -142,6 +152,7 @@ function couponLabel(coupon) {
 module.exports = {
   GST_RATE,
   ADVANCE_PER_TICKET,
+  advancePerTicket,
   toMoney,
   todayInIndia,
   dateOnly,

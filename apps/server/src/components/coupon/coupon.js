@@ -1,7 +1,7 @@
 // Coupons on the website: the offers shown on a trek's booking pop-up, the
 // "Apply" check, and the price check before a payment. Rules: couponRules.js.
 const dbops = require('../../db/dbops');
-const { tripPrice, couponDiscount, bookingAmounts, couponLabel, dateOnly } = require('./couponRules');
+const { tripPrice, couponDiscount, bookingAmounts, couponLabel, dateOnly, advancePerTicket } = require('./couponRules');
 
 const cleanCode = (code) => String(code || '').trim().toUpperCase();
 
@@ -74,7 +74,7 @@ async function quoteBooking({ tripId, tickets, couponCode, paymentType }) {
     ...price,
     coupon,
     discount,
-    ...bookingAmounts({ subtotal: price.subtotal, discount, people: price.people, paymentType }),
+    ...bookingAmounts({ subtotal: price.subtotal, discount, people: price.people, paymentType, perTicket: advancePerTicket(trip) }),
   };
 }
 
