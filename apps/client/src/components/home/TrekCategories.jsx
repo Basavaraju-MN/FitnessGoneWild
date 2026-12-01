@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import SectionHeader from '../common/SectionHeader';
 import CityPicker, { RegionPicker } from '../common/CityPicker';
 import TrekCard from './TrekCard';
@@ -75,6 +75,17 @@ export default function TrekCategories({ onTrekSelect }) {
 
     setVisibleCount(TREKS_PER_PAGE);
     setActiveCategoryId(categoryId);
+
+    // The category row is pinned under the header (places.css): when the
+    // visitor is already down in the trips, show the new ones from the start
+    const row = document.querySelector('#trips .tabs-carousel');
+    const grid = document.querySelector('#trips .content-grid');
+    if (!row || !grid) return;
+    const pinnedBottom = row.getBoundingClientRect().bottom;
+    const gridTop = grid.getBoundingClientRect().top;
+    if (gridTop < pinnedBottom) {
+      window.scrollTo({ top: window.scrollY + gridTop - pinnedBottom - 16, behavior: 'smooth' });
+    }
   };
 
   // Keeps the View more / View less buttons at the same spot on
@@ -282,6 +293,102 @@ export default function TrekCategories({ onTrekSelect }) {
 
   const nothingAnywhere = filtering && tabs.every((category) => tabCount(category.id) === 0);
 
+  // Category tabs: one row between a ‹ arrow (left end) and a › arrow (right
+  // end), as wide as the search bar. The row is a slider: › moves it along by
+  // one category (the next one slides in on the right, the first slides out
+  // on the left), ‹ moves it back; a swipe does the same on phones. The
+  // window between the arrows always ends on a whole category, so none is
+  // ever cut in half, and there is never a second row. All fit: no arrows.
+  const tabsBoxRef = useRef(null);
+  const tabsTrackRef = useRef(null);
+  const tabsArrowRef = useRef(null);
+  const [tabsLayout, setTabsLayout] = useState(null); // { edges: [[left, right], …], space, fits }
+  const [tabStart, setTabStart] = useState(0); // first category in the window
+  const tabsKey = tabs.map((category) => `${category.id}:${category.name}:${hasPlaces ? tabCount(category.id) : ''}`).join('|');
+
+  const layoutTabs = () => {
+    const box = tabsBoxRef.current;
+    const track = tabsTrackRef.current;
+    if (!box || !track || !box.clientWidth) return;
+    // Half-pixel steps, so tiny screen rounding does not count as a change
+    const half = (value) => Math.round(value * 2) / 2;
+    const base = track.getBoundingClientRect().left;
+    const edges = [...track.children].map((item) => {
+      const rect = item.getBoundingClientRect();
+      return [half(rect.left - base), half(rect.right - base)];
+    });
+    if (!edges.length) return;
+    const boxGap = parseFloat(getComputedStyle(box).columnGap) || 0;
+    const arrow = tabsArrowRef.current?.getBoundingClientRect().width || 42;
+    const fits = edges[edges.length - 1][1] - edges[0][0] <= box.clientWidth - 4;
+    const space = half(fits ? box.clientWidth : box.clientWidth - 2 * arrow - 2 * boxGap - 4);
+    const next = { edges, space, fits };
+    setTabsLayout((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
+  };
+
+  useLayoutEffect(() => {
+    layoutTabs();
+    const box = tabsBoxRef.current;
+    if (!box) return undefined;
+    // Web fonts change the widths once they have loaded
+    document.fonts?.ready?.then(layoutTabs).catch(() => {});
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(layoutTabs);
+    observer.observe(box);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabsKey, searching, nothingAnywhere, activeCategoryId]);
+
+  // How many whole categories fit from a start, and where that start is
+  const fitFrom = (start) => {
+    const { edges, space } = tabsLayout;
+    let end = start + 1; // always at least one
+    while (end < edges.length && edges[end][1] - edges[start][0] <= space) end += 1;
+    return { count: end - start, width: edges[end - 1][1] - edges[start][0] };
+  };
+  const offsetOf = (start) => (tabsLayout ? tabsLayout.edges[start][0] - tabsLayout.edges[0][0] : 0);
+  // Furthest start: the last categories fill the window
+  const lastStart = (() => {
+    if (!tabsLayout || tabsLayout.fits) return 0;
+    let start = tabs.length - 1;
+    while (start > 0 && fitFrom(start - 1).count >= tabs.length - (start - 1)) start -= 1;
+    return start;
+  })();
+  const startAt = Math.max(0, Math.min(tabStart, lastStart));
+  const view = tabsLayout && !tabsLayout.fits ? fitFrom(startAt) : null;
+
+  // The chosen category is brought into view when it changes (e.g. after a
+  // region filter) and once the row is first measured; the arrows can then
+  // move away from it freely
+  const tabsReady = Boolean(tabsLayout) && !tabsLayout.fits;
+  useLayoutEffect(() => {
+    if (!tabsLayout || tabsLayout.fits) return;
+    const index = tabs.findIndex((category) => category.id === activeCategoryId);
+    if (index < 0) return;
+    setTabStart((now) => {
+      const from = Math.max(0, Math.min(now, lastStart));
+      if (index < from) return index;
+      let start = from;
+      while (start < lastStart && index >= start + fitFrom(start).count) start += 1;
+      return start;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCategoryId, tabsReady]);
+
+  const slideTabs = (step) => setTabStart(Math.max(0, Math.min(lastStart, startAt + step)));
+  // Phones: swipe left / right on the row
+  const swipeStart = useRef(null);
+  const onTabsTouchStart = (event) => { swipeStart.current = event.touches[0]?.clientX ?? null; };
+  const onTabsTouchEnd = (event) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    const end = event.changedTouches[0]?.clientX;
+    if (start == null || end == null || Math.abs(end - start) < 40) return;
+    slideTabs(end < start ? 1 : -1);
+  };
+
+  const tabCountOf = (category) => (hasPlaces ? tabCount(category.id) : null);
+
   const notifyMe = () => {
     trackContact('whatsapp_notify');
     const what = region ? `${region.name} trips` : 'treks';
@@ -349,26 +456,63 @@ export default function TrekCategories({ onTrekSelect }) {
 
       {/* Categories */}
       {!nothingAnywhere && !searching && (
-        <div className="tabs">
-          {tabs.map((category) => {
-            const n = hasPlaces ? tabCount(category.id) : null;
-            return (
-              <button
-                key={category.id}
-                className={[
-                  'tab',
-                  activeCategoryId === category.id ? 'active' : '',
-                  filtering && n === 0 ? 'tab-empty' : '',
-                ].filter(Boolean).join(' ')}
-                onClick={() =>
-                  handleCategoryChange(category.id)
-                }
+        <div
+          className={`tabs-carousel ${view ? 'has-arrows' : ''}`}
+          ref={tabsBoxRef}
+          onTouchStart={onTabsTouchStart}
+          onTouchEnd={onTabsTouchEnd}
+        >
+          {view && (
+            <button type="button" className="tabs-nav tabs-nav-prev" aria-label="Previous categories" disabled={startAt === 0} onClick={() => slideTabs(-1)}>
+              <ChevronLeft size={20} aria-hidden="true" />
+            </button>
+          )}
+
+          {/* The window: exactly as wide as the whole categories in it; the
+              row inside slides left / right */}
+          <div className="tabs-window">
+            <div className="tabs-viewport" style={view ? { width: `${Math.ceil(view.width)}px` } : undefined}>
+              <div
+                className="tabs tabs-track"
+                ref={tabsTrackRef}
+                style={view ? { transform: `translateX(-${offsetOf(startAt)}px)` } : undefined}
               >
-                {category.name}
-                {n !== null && <em>{n}</em>}
-              </button>
-            );
-          })}
+                {tabs.map((category, index) => {
+                  const n = tabCountOf(category);
+                  const outside = Boolean(view) && (index < startAt || index >= startAt + view.count);
+                  return (
+                    <button
+                      key={category.id}
+                      tabIndex={outside ? -1 : undefined}
+                      aria-hidden={outside || undefined}
+                      className={[
+                        'tab',
+                        activeCategoryId === category.id ? 'active' : '',
+                        filtering && n === 0 ? 'tab-empty' : '',
+                      ].filter(Boolean).join(' ')}
+                      onClick={() =>
+                        handleCategoryChange(category.id)
+                      }
+                    >
+                      {category.name}
+                      {n !== null && <em>{n}</em>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {view && (
+            <button type="button" className="tabs-nav tabs-nav-next" aria-label="Next categories" disabled={startAt >= lastStart} onClick={() => slideTabs(1)}>
+              <ChevronRight size={20} aria-hidden="true" />
+            </button>
+          )}
+
+          {/* Hidden arrow, only to know an arrow's width before arrows show */}
+          <span className="tabs-measure" aria-hidden="true">
+            <span className="tabs-nav" ref={tabsArrowRef} />
+          </span>
         </div>
       )}
 

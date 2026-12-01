@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 
@@ -41,8 +41,22 @@ export default function Header({ onNavigate }) {
     else scrollToSection(id);
   };
 
+  // Its height as --site-header-h, so bars can stay pinned right under it
+  // (home page categories, trek page tabs) on every screen size
+  const headerRef = useRef(null);
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return undefined;
+    const measure = () => document.documentElement.style.setProperty('--site-header-h', `${Math.round(header.getBoundingClientRect().height)}px`);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <header className="site-header">
+    <header className="site-header" ref={headerRef}>
       <nav className="nav" aria-label="Main navigation">
         <a className="brand" href="/#top" onClick={(event) => go(event, 'top')}>
           <img className="brand-logo" src="/images/logo-330.webp" alt="The Fitness Gone Wild" />

@@ -137,3 +137,20 @@
   .trek-card .card-actions{gap:8px;margin-top:10px}
   .trek-card .card-actions button{padding:9px 8px;font-size:.82rem;border-radius:10px}
 }
+
+/* Floating contact buttons in their brand colours (App.jsx), all the same
+   size: Instagram, Call (blue), WhatsApp (green, soft pulsing ring) */
+.floating-socials{align-items:center;gap:14px}
+.floating-social-link.instagram,.floating-social-link.phone,.floating-social-link.whatsapp{width:54px;height:54px}
+.floating-social-link.instagram svg,.floating-social-link.phone svg,.floating-social-link.whatsapp svg{width:24px;height:24px}
+.floating-social-link{border:0;color:#fff}
+.floating-social-link.instagram{background:radial-gradient(circle at 30% 107%,#fdf497 0%,#fdf497 5%,#fd5949 45%,#d6249f 60%,#285AEB 90%);box-shadow:0 10px 22px rgba(214,36,159,.28)}
+.floating-social-link.phone{background:#0b63c9;box-shadow:0 10px 22px rgba(11,99,201,.3)}
+.floating-social-link.whatsapp{position:relative;background:#25d366;box-shadow:0 12px 26px rgba(37,211,102,.38)}
+.floating-social-link.whatsapp::before{content:'';position:absolute;inset:-9px;border-radius:50%;background:rgba(37,211,102,.22);z-index:-1;animation:wa-pulse 2.2s ease-out infinite}
+@keyframes wa-pulse{0%{transform:scale(.85);opacity:.9}70%{transform:scale(1.25);opacity:0}100%{transform:scale(1.25);opacity:0}}
+.floating-social-link .outline-icon{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.floating-social-link.instagram:hover{background:radial-gradient(circle at 30% 107%,#fdf497 0%,#fdf497 5%,#fd5949 45%,#d6249f 60%,#285AEB 90%);box-shadow:0 14px 26px rgba(214,36,159,.36)}
+.floating-social-link.phone:hover{background:#0954ab;box-shadow:0 14px 26px rgba(11,99,201,.38)}
+.floating-social-link.whatsapp:hover{background:#1ebe5b;box-shadow:0 16px 30px rgba(37,211,102,.45)}
+@media (prefers-reduced-motion:reduce){.floating-social-link.whatsapp::before{animation:none;opacity:.5}}
