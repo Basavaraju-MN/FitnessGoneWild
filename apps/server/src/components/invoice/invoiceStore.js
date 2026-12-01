@@ -36,14 +36,16 @@ const sameAs = (row, snap) =>
 /**
  * Latest saved invoice of a booking, making (a new version of) it when
  * there is none or the amounts changed. Returns the row without the PDF.
+ * force: a new version even when the amounts are the same (e.g. the trip
+ * date changed, which the invoice also shows).
  */
-async function ensureInvoice(bookingId, createdBy = null) {
+async function ensureInvoice(bookingId, createdBy = null, { force = false } = {}) {
   const data = await loadInvoiceByBookingId(bookingId);
   if (!data) return null;
 
   const latest = (await executeQuery(queries.latest, [bookingId]))?.[0] || null;
   const snap = snapshotOf(data);
-  if (sameAs(latest, snap)) return latest;
+  if (!force && sameAs(latest, snap)) return latest;
 
   const version = (latest?.version || 0) + 1;
   const invoiceNo = `INV-${data.booking.booking_ref}${version > 1 ? `-${version}` : ''}`;

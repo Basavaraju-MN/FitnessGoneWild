@@ -411,6 +411,79 @@ export function RefundModal({ bookingId, mode: preferredMode, onClose, onSaved }
 }
 
 /* ---------- Booking details ---------- */
+/**
+ * Change date: moves a booking to another date of the same trip. Its seats
+ * leave the old date and join the new one (Trip Coordination, guides' portal,
+ * the website's seats left), a new invoice shows the new date, and the change
+ * is kept in the Activity Log. Money and payments stay as they are.
+ */
+const NEW_DATE = 'new';
+function ChangeDateModal({ booking, onClose, onMoved }) {
+  const toast = useToast();
+  const [dates, setDates] = useState(null); // upcoming dates of this trip (Trip Coordination)
+
+  useEffect(() => {
+    api(`/departures?trip_id=${booking.trip_id}&when=upcoming`)
+      .then(({ data }) => setDates((data || []).filter((d) => Number(d.id) !== Number(booking.departure_id))))
+      // Without Trip Coordination access: only "Another date"
+      .catch(() => setDates([]));
+  }, [booking.trip_id, booking.departure_id]);
+
+  if (!dates) return null;
+
+  const people = Number(booking.people) || 0;
+  const seatsLeft = (d) => Number(d.seats_total) - Number(d.seats_booked);
+  const options = [
+    ...dates.map((d) => ({
+      value: String(d.id),
+      label: `${date(d.start_date)}${d.end_date && d.end_date !== d.start_date ? ` → ${date(d.end_date)}` : ''}${d.trip_code ? ` · ${d.trip_code}` : ''} · ${Math.max(0, seatsLeft(d))} seats left${d.status !== 'open' ? ` (${label(d.status)})` : ''}`,
+    })),
+    { value: NEW_DATE, label: 'Another date (not in Trip Coordination yet)' },
+  ];
+  const chosen = (values) => dates.find((d) => String(d.id) === String(values.departure_id));
+
+  return (
+    <FormModal
+      title={`Change date · ${booking.booking_ref}`}
+      submitLabel="Change date"
+      initial={{ departure_id: dates.length ? '' : NEW_DATE }}
+      fields={[
+        {
+          name: 'now', label: 'Now', type: 'info', full: true,
+          text: `${booking.trip_name || 'Trip'} · ${date(booking.trek_start_date)}${booking.trek_end_date && booking.trek_end_date !== booking.trek_start_date ? ` → ${date(booking.trek_end_date)}` : ''} · ${people} ${people === 1 ? 'person' : 'people'}`,
+        },
+        { name: 'departure_id', label: 'New date', type: 'select', required: true, full: true, options },
+        {
+          name: 'start_date', label: 'Travel date', type: 'date', required: true,
+          hidden: (values) => values.departure_id !== NEW_DATE,
+          hint: () => `Added to Trip Coordination with the same number of days (${Number(booking.trip_days) || 1}).`,
+        },
+        {
+          name: 'allow_full', label: 'Move even if full (more people than seats left)', type: 'checkbox', full: true,
+          hidden: (values) => {
+            const d = chosen(values);
+            return !d || seatsLeft(d) >= people;
+          },
+        },
+        { name: 'reason', label: 'Reason (kept in the Activity Log)', type: 'textarea', full: true, rows: 2, placeholder: 'Customer asked to shift to the next weekend' },
+        {
+          name: 'what', label: 'What changes', type: 'info', full: true,
+          text: `The booking and its ${people} seat${people === 1 ? '' : 's'} move to the new date: both trip dates in Trip Coordination, the guides' customer lists and the website's seats left are updated, and a new invoice shows the new date. Payments, balance and pickup stay the same. Send the new invoice to the customer from this booking.`,
+        },
+      ]}
+      onClose={onClose}
+      onSubmit={async (values) => {
+        const body = values.departure_id === NEW_DATE
+          ? { start_date: values.start_date }
+          : { departure_id: values.departure_id, allow_full: Boolean(values.allow_full) };
+        const { data } = await api(`/bookings/${booking.id}/move`, { method: 'POST', body: { ...body, reason: values.reason } });
+        toast(`Moved to ${date(data.start_date)}${data.created ? ' (new date added to Trip Coordination)' : ''}`);
+        onMoved();
+      }}
+    />
+  );
+}
+
 export function BookingDetailModal({ bookingId, onClose, onChanged }) {
   const toast = useToast();
   const { lookups, user } = useAdmin();
@@ -419,6 +492,7 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
   const [refunding, setRefunding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [moving, setMoving] = useState(false);
 
   const load = async () => {
     try {
@@ -512,6 +586,9 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
             <a className="btn alt" href={whatsappLink(booking.customer_phone)} target="_blank" rel="noreferrer">WhatsApp</a>
             <a className="btn alt" href={`tel:${booking.customer_phone}`}>Call</a>
             <button className="btn alt" onClick={() => setEditing(true)}>Edit</button>
+            {booking.status !== 'transferred' && (
+              <button className="btn alt" onClick={() => setMoving(true)}>Change date</button>
+            )}
             {Number(booking.balance_amount) > 0 && booking.status !== 'cancelled' && (
               <button className="btn" onClick={() => setPaying(true)}>Collect balance</button>
             )}
@@ -640,6 +717,17 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
           onClose={() => setRefunding(false)}
           onSaved={() => {
             setRefunding(false);
+            changed();
+          }}
+        />
+      )}
+
+      {moving && (
+        <ChangeDateModal
+          booking={booking}
+          onClose={() => setMoving(false)}
+          onMoved={() => {
+            setMoving(false);
             changed();
           }}
         />

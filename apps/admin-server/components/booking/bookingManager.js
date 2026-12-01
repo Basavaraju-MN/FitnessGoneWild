@@ -362,6 +362,101 @@ async function addBookingPayment(admin, id, body) {
   return { id: booking.id, balance: newBalance, paymentStatus, status };
 }
 
+/* ---------------- Change date ---------------- */
+
+// YYYY-MM-DD plus some days
+const addDays = (date, days) => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+const showDate = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const daysBetween = (start, end) => Math.round((new Date(`${end}T00:00:00Z`) - new Date(`${start}T00:00:00Z`)) / 86400000) + 1;
+
+/**
+ * Moves a booking to another date of the same trip (the customer changed
+ * their date). body: { departure_id } = an existing trip date (Trip
+ * Coordination), or { start_date } = a date that is made when it does not
+ * exist yet (same number of days as now). The booking's people move with it:
+ * seats are given back on the old date and taken on the new one, so both
+ * Trip Coordination lists, the guides' portal and the website's seats left
+ * are right. Money, payments and tickets stay as they are; a new invoice
+ * version shows the new date. allow_full: move even when the new date has
+ * too few seats left. reason: kept in the Activity Log.
+ */
+async function moveBooking(admin, id, body = {}) {
+  const booking = await dbops.getBookingRow(id);
+  if (!booking) throw notFound('Booking not found');
+  if (booking.status === 'transferred') {
+    throw badRequest('This booking was transferred to a B2B vendor, so its date cannot be changed here.');
+  }
+
+  const from = booking.departure_id ? await dbops.getDepartureForBooking(booking.departure_id) : null;
+  const days = Math.max(1, Number(booking.trip_days) || Number(from?.days) || 1);
+
+  // The new trip date: chosen from Trip Coordination, or a date (found or made)
+  let toId = Number(body.departure_id) || null;
+  let created = false;
+  if (!toId) {
+    if (!isDate(body.start_date)) throw badRequest('Choose the new date');
+    const wanted = {
+      trip_id: booking.trip_id,
+      start_date: body.start_date,
+      end_date: isDate(body.end_date) ? body.end_date : addDays(body.start_date, days - 1),
+      departure_type: from?.departure_type || (Number(booking.is_custom_trip) ? 'custom' : 'scheduled'),
+    };
+    if (wanted.end_date < wanted.start_date) throw badRequest('Return date cannot be before the travel date');
+    const existing = await dbops.findDeparture(wanted);
+    if (existing) toId = existing.id;
+    else {
+      toId = await dbops.createDeparture({ ...wanted, status: 'open' });
+      created = true;
+      await logActivity(admin, 'create', 'departure', toId, `${wanted.start_date} → ${wanted.end_date} (date change of ${booking.booking_ref})`);
+    }
+  }
+
+  const to = await dbops.getDepartureById(toId);
+  if (!to) throw badRequest('Trip coordination not found');
+  if (Number(to.trip_id) !== Number(booking.trip_id)) throw badRequest('The new date must be of the same trip');
+  if (Number(to.id) === Number(booking.departure_id)) throw badRequest('The booking is already on this date');
+  if (['cancelled', 'completed'].includes(to.status)) {
+    throw badRequest(`The trip on ${showDate(to.start_date)} is ${to.status}. Choose another date.`);
+  }
+
+  const people = Number(booking.people) || 0;
+  const active = isActiveBooking(booking.status);
+  const seatsLeft = Number(to.seats_total) - Number(to.seats_booked);
+  if (active && people > seatsLeft && !body.allow_full) {
+    throw badRequest(`Only ${Math.max(0, seatsLeft)} seat${seatsLeft === 1 ? '' : 's'} left on ${showDate(to.start_date)} (this booking has ${people}). Tick "Move even if full" to move it anyway.`);
+  }
+
+  await dbops.updateBooking(booking.id, {
+    departure_id: to.id,
+    trek_start_date: to.start_date,
+    trek_end_date: to.end_date,
+    trip_days: daysBetween(to.start_date, to.end_date),
+  });
+
+  // Seats: back on the old date, taken on the new one (cancelled bookings hold none)
+  if (active && people) {
+    if (booking.departure_id) await dbops.changeDepartureSeats(booking.departure_id, -people);
+    await dbops.changeDepartureSeats(to.id, people);
+  }
+
+  const reason = String(body.reason || '').trim().slice(0, 200);
+  await logActivity(admin, 'update', 'booking', booking.id,
+    `${booking.booking_ref} date changed: ${from ? showDate(from.start_date) : 'no date'} → ${showDate(to.start_date)}${reason ? ` · ${reason}` : ''}`);
+
+  // The new trip date gets its trip code (Settings pattern) if it has none
+  await tripCode.ensureTripCode(to.id).catch((error) =>
+    console.error('Trip code failed:', error?.message || error));
+  // New invoice version with the new date
+  await invoiceStore.ensureInvoice(booking.id, admin.id, { force: true }).catch((error) =>
+    console.error('Invoice save failed:', error?.message || error));
+
+  return { id: booking.id, departure_id: to.id, start_date: to.start_date, end_date: to.end_date, created };
+}
+
 /* ---------------- Invoice on WhatsApp ---------------- */
 const invoiceStore = require('../../../server/src/components/invoice/invoiceStore');
 const whatsappCloud = require('../../../server/src/components/whatsapp/whatsappCloud');
@@ -505,6 +600,7 @@ module.exports = {
   getBooking,
   createBooking,
   updateBooking,
+  moveBooking,
   deleteBooking,
   addBookingPayment,
 };

@@ -100,6 +100,8 @@ router.get('/bookings', can('bookings'), controller.getBookings);
 router.get('/bookings/:id', can('bookings'), controller.getBooking);
 router.post('/bookings', can('bookings'), controller.createBooking);
 router.patch('/bookings/:id', can('bookings'), controller.updateBooking);
+// Change date: moves the booking (and its seats) to another date of the trip
+router.post('/bookings/:id/move', can('bookings'), controller.moveBooking);
 // Deletes the booking and its payments everywhere: needs Bookings and Payments
 router.delete('/bookings/:id', can('bookings'), can('payments'), controller.deleteBooking);
 router.post('/bookings/:id/payments', can('bookings'), controller.addBookingPayment);
