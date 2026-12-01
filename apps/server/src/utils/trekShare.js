@@ -4,6 +4,7 @@
 // the server puts the trip's own title, description, photo, structured data
 // (price, dates) and text into index.html before sending it.
 const dbops = require('../db/dbops');
+const { seoTitle, seoDescription, quickAnswers, otherNames } = require('./tripSeo');
 const { listPhotos } = require('./tripPhoto');
 const {
   SITE_NAME, esc, plain, siteUrl, jsonLd, buildPage, shareTags, business, fromPrice, rupees, isTrek, tripPath,
@@ -54,8 +55,13 @@ function trekPage(clientDist) {
     try {
       const base = siteUrl(req);
       const word = isTrek(trek) ? 'trek' : 'trip';
-      const title = `${trek.name} | ${SITE_NAME}`;
-      const description = (plain(trek.blurb).replace(/\n/g, ' ') || `${trek.duration_label || ''} ${word} from Bangalore with ${SITE_NAME}`).slice(0, 200);
+      // Departure cities (for "from Bangalore" in the title), as on the website
+      const placed = await require('../components/trekDetails').withPlaces([trek]).then((list) => list[0]).catch(() => null);
+      if (placed?.departure_cities) trek.departure_cities = placed.departure_cities;
+      const includeList = String(trek.includes || '').split('||').map((s) => plain(s)).filter(Boolean);
+      // Title and search snippet with the words people search (utils/tripSeo.js)
+      const title = seoTitle(trek);
+      const description = seoDescription(trek, includeList);
       const image = `${base}${await coverPath(trek)}`;
       const url = `${base}${pagePath}`;
       const price = fromPrice(trek);
@@ -64,6 +70,9 @@ function trekPage(clientDist) {
         business(base),
       ]);
       const openDates = dates.filter((d) => d.status !== 'full');
+      // Quick answers: exactly the ones the trek page shows (TrekDetails.jsx,
+      // client utils/tripSeo.js), as Google wants FAQ data to match the page
+      const answers = quickAnswers(trek, { includes: includeList });
 
       const trip = {
         '@type': 'TouristTrip',
@@ -105,6 +114,10 @@ function trekPage(clientDist) {
           '@graph': [
             biz,
             trip,
+            ...(answers.length ? [{
+              '@type': 'FAQPage',
+              mainEntity: answers.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
+            }] : []),
             {
               '@type': 'BreadcrumbList',
               itemListElement: [
@@ -122,6 +135,7 @@ function trekPage(clientDist) {
       const body = `<main class="seo-text">
   <p><a href="/">${esc(SITE_NAME)}</a></p>
   <h1>${esc(trek.name)}</h1>
+  ${otherNames(trek).length ? `<p>Also called ${otherNames(trek).map(esc).join(', ')}</p>` : ''}
   <p>${[trek.duration_label, trek.difficulty && isTrek(trek) ? `${trek.difficulty} ${word}` : '', price ? `from ${rupees(price)} per person` : ''].filter(Boolean).map(esc).join(' · ')}</p>
   ${lines(trek.blurb).map((l) => `<p>${esc(l)}</p>`).join('\n  ')}
   ${lines(trek.description).map((l) => `<p>${esc(l)}</p>`).join('\n  ')}
@@ -129,6 +143,7 @@ function trekPage(clientDist) {
   ${list(trek.includes).length ? `<h2>Included</h2><ul>${list(trek.includes).map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
   ${list(trek.exclusions).length ? `<h2>Not included</h2><ul>${list(trek.exclusions).map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
   ${openDates.length ? `<h2>Upcoming dates</h2><ul>${openDates.slice(0, 8).map((d) => `<li>${esc(dateText(d.start_date))}${d.end_date && d.end_date !== d.start_date ? ` – ${esc(dateText(d.end_date))}` : ''}</li>`).join('')}</ul>` : ''}
+  ${answers.length ? `<h2>${esc(trek.name)}: quick answers</h2>\n  ${answers.map(([q, a]) => `<h3>${esc(q)}</h3><p>${esc(a)}</p>`).join('\n  ')}` : ''}
   <p>Book online or WhatsApp ${esc(biz.telephone)}.</p>
 </main>`;
 

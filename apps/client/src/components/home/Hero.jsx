@@ -47,12 +47,51 @@ const heroSize = (path) => sized(path, typeof window !== 'undefined' && window.i
 // The built-in slides; their photos are only used when the admin has no heroes
 const defaultSlides = () => DEFAULT_SLIDES.map((sl) => ({ ...DEFAULT_TEXT, ...sl }));
 
+// The admin's heroes as shown on the website ([] = none)
+const toSlides = (data) => (data?.heroes || [])
+  .filter((h) => h.image_path && h.headline_line1)
+  .map((h) => ({ ...h, image: heroSize(h.image_path), facts: Array.isArray(h.facts) ? h.facts : [] }));
+
+// The heroes the server put into the page (#hero-data, seo.js), so the right
+// headline and photo show at once, without waiting for /api/hero
+function pageHeroData() {
+  try {
+    const text = typeof document !== 'undefined' && document.getElementById('hero-data')?.textContent;
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+// The slideshow (and the slow zoom) starts when the visitor scrolls, taps,
+// types or moves the mouse, or after this long: until then the page stays
+// still once it has loaded (PageSpeed's Speed Index counts every change)
+const START_AFTER_MS = 8000;
+const START_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart', 'wheel'];
+
 export default function Hero() {
   const [currentSlide, setCurrentSlide] = useState(0);
-  // Until the admin's heroes arrive: the default text on the dark background,
-  // without a photo, so no photo is downloaded twice
-  const [heroSlides, setHeroSlides] = useState(() => defaultSlides().slice(0, 1).map((sl) => ({ ...sl, image: null })));
-  const [seconds, setSeconds] = useState(4);
+  // The heroes in the page (#hero-data); without them, until the admin's
+  // heroes arrive: the default text on the dark background, without a photo,
+  // so no photo is downloaded twice
+  const [initial] = useState(pageHeroData);
+  const [heroSlides, setHeroSlides] = useState(() => {
+    const slides = toSlides(initial);
+    return slides.length ? slides : defaultSlides().slice(0, 1).map((sl) => ({ ...sl, image: null }));
+  });
+  const [seconds, setSeconds] = useState(() => Number(initial?.slide_seconds) || 4);
+
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    if (started) return undefined;
+    const start = () => setStarted(true);
+    const timer = setTimeout(start, START_AFTER_MS);
+    START_EVENTS.forEach((name) => window.addEventListener(name, start, { once: true, passive: true }));
+    return () => {
+      clearTimeout(timer);
+      START_EVENTS.forEach((name) => window.removeEventListener(name, start));
+    };
+  }, [started]);
 
   // Heroes from the admin (Website Hero screen); empty fields stay empty
   useEffect(() => {
@@ -60,9 +99,9 @@ export default function Hero() {
     getHero()
       .then((data) => {
         if (cancelled) return;
-        const heroes = (data?.heroes || [])
-          .filter((h) => h.image_path && h.headline_line1)
-          .map((h) => ({ ...h, image: heroSize(h.image_path), facts: Array.isArray(h.facts) ? h.facts : [] }));
+        // Same as in the page already: nothing changes on screen
+        if (initial && JSON.stringify(data) === JSON.stringify(initial)) return;
+        const heroes = toSlides(data);
         setHeroSlides(heroes.length ? heroes : defaultSlides());
         setCurrentSlide(0);
         if (data?.slide_seconds) setSeconds(Number(data.slide_seconds));
@@ -93,7 +132,7 @@ export default function Hero() {
     document.addEventListener('visibilitychange', onChange);
     return () => document.removeEventListener('visibilitychange', onChange);
   }, []);
-  const moving = onScreen && tabOpen && heroSlides.length > 1;
+  const moving = started && onScreen && tabOpen && heroSlides.length > 1;
 
   /*
    * Automatically change image every few seconds (admin setting).
@@ -177,7 +216,7 @@ export default function Hero() {
   return (
     <section
       ref={heroRef}
-      className="hero"
+      className={`hero ${started ? 'hero-playing' : ''}`}
       id="top"
     >
       {/* The photos (fading into each other), then the shade: dark on the

@@ -353,6 +353,7 @@ const getPickupPoints = async (tripId) => {
 }
 
 module.exports = {
+    withPlaces,
     getTrekBySlug,
     getTripTerms,
     getSiteFilters,

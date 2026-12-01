@@ -10,15 +10,15 @@ function firstBookableDate(now = new Date()) {
   return india.toISOString().slice(0, 10);
 }
 
-// trips.featured_in_category is added by the admin server when it starts
-// (featuredSchema.js). Until then the queries run without it (/*incat*/ parts
+// New trip columns (featured_in_category, search_names) are added by the
+// admin server when it starts (tripSchema.js). Until then the queries run without it (/*newcol*/ parts
 // removed): featured trips then show only in Featured trips, as before.
 async function withoutNewColumn(sql, params) {
   try {
     return await executeQuery(sql, params);
   } catch (error) {
     if (error?.code !== 'ER_BAD_FIELD_ERROR') throw error;
-    return executeQuery(sql.replace(/\/\*incat\*\/[^\n]*/g, ''), params);
+    return executeQuery(sql.replace(/\/\*newcol\*\/[^\n]*/g, ''), params);
   }
 }
 

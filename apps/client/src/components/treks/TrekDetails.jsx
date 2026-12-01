@@ -6,6 +6,7 @@ import { MapPin } from 'lucide-react';
 const BookingModal = lazy(() => import('../booking/BookingModal'));
 import RichText from '../common/RichText';
 import TrekTerms from './TrekTerms';
+import { otherNames, quickAnswers } from '../../utils/tripSeo';
 import useTrekImages, { FALLBACK_IMAGE } from '../../hooks/useTrekImages';
 import usePhotoRatio from '../../hooks/usePhotoRatio';
 import {
@@ -443,6 +444,11 @@ export default function TrekDetails({ trek, onBack }) {
 
           <h1>{trek.name}</h1>
 
+          {/* Other names people search (admin), so Google matches them too */}
+          {otherNames(trek).length > 0 && (
+            <p className="details-aka">Also called {otherNames(trek).join(', ')}</p>
+          )}
+
           {trek.departure_cities?.length > 0 && (
             <p className="details-places">
               <span className="details-from">
@@ -739,6 +745,20 @@ export default function TrekDetails({ trek, onBack }) {
           )}
 
         </section>
+
+        {/* Quick answers to what people search ("… price", "how difficult…"),
+            from the trek's data; the server sends the same as FAQ data */}
+        {quickAnswers(trek, { includes: inclusionItems }).length > 0 && (
+          <section className="trek-quick-answers">
+            <h2>{trek.name}: quick answers</h2>
+            {quickAnswers(trek, { includes: inclusionItems }).map(([question, answer]) => (
+              <details key={question}>
+                <summary>{question}</summary>
+                <p>{answer}</p>
+              </details>
+            ))}
+          </section>
+        )}
 
         {/* Space so fixed buttons don't cover content */}
         <div className="trek-details-bottom-space" />
