@@ -4,13 +4,15 @@ import { useApi } from '../api';
 import { date, dateTime, label, money } from '../format';
 import DataTable from '../components/DataTable';
 import { PageHead, Pill, Stats } from '../components/ui';
-import { BookingDetailModal, NewBookingModal, PaymentModal, SoldBySelect } from '../components/booking';
+import { BookedVia, BookingDetailModal, NewBookingModal, PaymentModal, SoldBySelect, bookedViaText, isOnlineBooking } from '../components/booking';
 import { RowMenu, useInvoiceActions } from '../components/invoiceActions';
 import { cameFromColumn } from '../components/CameFrom';
 
 // onSoldBy: reload after "Sold by" is changed in the list
 export const bookingColumns = (open, collect, invoice, onSoldBy) => [
   { key: 'booking_ref', label: 'Booking ID', render: (r) => <button className="link" onClick={() => open(r.id)}>{r.booking_ref}</button>, csv: (r) => r.booking_ref },
+  // Online (website) or offline (entered in the admin)
+  { key: 'booked_via', label: 'Booked via', sortValue: (r) => bookedViaText(r), render: (r) => <BookedVia booking={r} />, csv: (r) => bookedViaText(r) },
   { key: 'customer_name', label: 'Customer', render: (r) => <><b>{r.customer_name}</b><br /><span className="muted">{r.customer_phone}</span></>, csv: (r) => `${r.customer_name} (${r.customer_phone})` },
   { key: 'trip_name', label: 'Trip' },
   { key: 'trek_start_date', label: 'Travel date', render: (r) => date(r.trek_start_date) },
@@ -67,15 +69,17 @@ export default function Bookings() {
   const [creating, setCreating] = useState(false);
   const [collecting, setCollecting] = useState(null);
   const [filter, setFilter] = useState('active');
+  // All bookings, or only online (website) / offline (admin) ones
+  const [via, setVia] = useState('all');
   const invoice = useInvoiceActions();
 
   const rows = useMemo(() => {
-    const list = data || [];
+    const list = (data || []).filter((b) => via === 'all' || (via === 'online') === isOnlineBooking(b));
     if (filter === 'active') return list.filter((b) => b.status !== 'cancelled');
     if (filter === 'balance') return list.filter((b) => b.status !== 'cancelled' && Number(b.balance_amount) > 0);
     if (filter === 'cancelled') return list.filter((b) => b.status === 'cancelled');
     return list;
-  }, [data, filter]);
+  }, [data, filter, via]);
 
   const active = (data || []).filter((b) => b.status === 'confirmed' || b.status === 'completed');
   const sum = (key) => active.reduce((s, b) => s + Number(b[key] || 0), 0);
@@ -88,7 +92,7 @@ export default function Bookings() {
 
       <Stats
         items={[
-          ['Confirmed bookings', active.length, `${sum('people')} travellers`],
+          ['Confirmed bookings', active.length, `${sum('people')} travellers · ${active.filter(isOnlineBooking).length} online · ${active.filter((b) => !isOnlineBooking(b)).length} offline`],
           ['Booking value', money(sum('amount')), 'Trip totals incl. GST'],
           ['Collected', money(sum('amount_paid')), 'Online + offline'],
           ['Balance due', money(sum('balance_amount')), `${active.filter((b) => Number(b.balance_amount) > 0).length} bookings`],
@@ -104,12 +108,19 @@ export default function Bookings() {
         searchPlaceholder="Search bookings…"
         initialSort={{ key: 'booked_at', dir: 'desc' }}
         actions={
-          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-            <option value="active">Active</option>
-            <option value="balance">Balance due</option>
-            <option value="cancelled">Cancelled</option>
-            <option value="all">All</option>
-          </select>
+          <>
+            <select value={via} onChange={(e) => setVia(e.target.value)} aria-label="Online or offline bookings">
+              <option value="all">Online + offline</option>
+              <option value="online">🌐 Online (website)</option>
+              <option value="offline">🏢 Offline (admin)</option>
+            </select>
+            <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+              <option value="active">Active</option>
+              <option value="balance">Balance due</option>
+              <option value="cancelled">Cancelled</option>
+              <option value="all">All</option>
+            </select>
+          </>
         }
         columns={bookingColumns(setOpenId, setCollecting, invoice, reload)}
       />

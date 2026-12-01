@@ -1258,3 +1258,8 @@ button.avatar:hover { background: var(--cp-brand-blue-90); }
 .b2bv-batches { list-style: none; margin: 0; padding: 0; }
 .b2bv-batches li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; }
 @media (max-width: 800px) { .b2bv-summary { grid-template-columns: 1fr; } }
+
+/* Bookings: online (website) / offline (entered in the admin) */
+.booked-via { display: inline-block; border-radius: 20px; padding: 4px 9px; font-size: 11px; font-weight: bold; white-space: nowrap; }
+.booked-via.online { background: var(--cp-brand-blue-20); color: var(--cp-brand-blue); }
+.booked-via.offline { background: var(--tint-amber-bg); color: var(--tint-amber); }

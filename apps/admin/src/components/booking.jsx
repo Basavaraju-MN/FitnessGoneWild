@@ -411,6 +411,24 @@ export function RefundModal({ bookingId, mode: preferredMode, onClose, onSaved }
 }
 
 /* ---------- Booking details ---------- */
+/* ---------- Online / offline booking ---------- */
+// Online = booked and paid on the website (it has a PhonePe order);
+// offline = entered here in the admin (phone, walk-in, cash, UPI…)
+export const isOnlineBooking = (booking) => Boolean(booking?.merchant_order_id);
+export const bookedViaText = (booking) => (isOnlineBooking(booking) ? 'Online' : 'Offline');
+
+export function BookedVia({ booking }) {
+  const online = isOnlineBooking(booking);
+  return (
+    <span
+      className={`booked-via ${online ? 'online' : 'offline'}`}
+      title={online ? 'Booked and paid on the website (PhonePe)' : 'Entered in the admin (phone, walk-in, cash, UPI…)'}
+    >
+      {online ? '🌐 Online' : '🏢 Offline'}
+    </span>
+  );
+}
+
 /**
  * Change date: moves a booking to another date of the same trip. Its seats
  * leave the old date and join the new one (Trip Coordination, guides' portal,
@@ -599,6 +617,7 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
       >
         <div className="modal-section">
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 14 }}>
+            <BookedVia booking={booking} />
             <Pill value={booking.status} />
             <Pill value={booking.payment_status} />
             <span className="muted" style={{ marginLeft: 'auto' }}>Status</span>
