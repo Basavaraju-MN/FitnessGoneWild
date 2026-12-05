@@ -199,7 +199,7 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
         })),
         {
           name: 'trip_amount',
-          label: 'Trip amount (₹, without GST)',
+          label: 'Trip amount for all people (₹, without GST)',
           type: 'number',
           min: 0,
           step: '0.01',
@@ -212,6 +212,12 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
             if (base > 0 && off > 0) parts.push(`− Coupon ${money(off)}`);
             if (base > 0) parts.push(`= Total ${money(totalOf(values))}`);
             if (suggested(values)) parts.push(`Trip price × people: ${money(suggested(values))}`);
+            // A per-person price typed here by mistake (e.g. 3420 for 333 people)
+            const people = (Number(values.with_transport_people) || 0) + (Number(values.without_transport_people) || 0)
+              + optionsOf(values).reduce((sum, o) => sum + optionPeople(values, o), 0);
+            if (base > 0 && people > 1 && suggested(values) > base * 2) {
+              parts.push(`⚠ This is the total for all ${people} people, not per person (${money(base)} × ${people} = ${money(base * people)})`);
+            }
             return parts.join(' · ');
           },
         },
@@ -232,7 +238,8 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
           hint: (values) => {
             const total = totalOf(values);
             const paid = Number(values.paid_amount) || 0;
-            return total > 0 ? `What the customer sent (e.g. advance) · Balance: ${money(Math.max(0, total - paid))}` : 'Leave 0 if nothing is paid yet';
+            if (total > 0 && paid > total) return `⚠ More than the booking total ${money(total)}. Check the Trip amount: it is for all people, not per person.`;
+            return total > 0 ? `What the customer sent (e.g. advance) · Balance: ${money(total - paid)}` : 'Leave 0 if nothing is paid yet';
           },
         },
         { name: 'payment_method', label: 'Payment method', type: 'select', options: PAYMENT_METHODS },
