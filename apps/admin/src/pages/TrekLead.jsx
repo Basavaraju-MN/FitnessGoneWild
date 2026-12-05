@@ -623,6 +623,72 @@ export function LeadTrips() {
   );
 }
 
+/* ---------------- My referrals (commission) ---------------- */
+
+// The bookings this guide brought (set by the office as "Referred by guide"),
+// the commission on each, and what the office has paid so far
+export function LeadReferrals() {
+  const { data, loading, error } = useApi('/lead/referrals');
+  const totals = data?.totals || {};
+  const count = (n) => `${n || 0} booking${Number(n) === 1 ? '' : 's'}`;
+
+  return (
+    <>
+      <PageHead
+        title="My Referrals"
+        subtitle={`Customers you brought and your commission on them${data?.guide?.rate_text ? ` (your rate: ${data.guide.rate_text})` : ''}. The office pays the pending amount from time to time.`}
+      />
+      <Stats
+        items={[
+          ['To receive', money(totals.pending_amount), count(totals.pending_bookings)],
+          ['Received', money(totals.paid_amount), count(totals.paid_bookings)],
+          ['Earned in all', money(totals.earned_amount), `${totals.people || 0} people brought`],
+        ]}
+      />
+      <DataTable
+        title="Bookings you brought"
+        rows={data?.bookings}
+        loading={loading}
+        error={error}
+        emptyText="No bookings yet. When you bring a customer, the office marks the booking as referred by you and it shows here."
+        initialSort={{ key: 'start_date', dir: 'desc' }}
+        columns={[
+          { key: 'booking_ref', label: 'Booking', render: (r) => <b>{r.booking_ref}</b> },
+          { key: 'customer_name', label: 'Customer' },
+          { key: 'trip_name', label: 'Trip' },
+          { key: 'start_date', label: 'Travel date', render: (r) => (r.start_date ? dates(r) : '—') },
+          { key: 'people', label: 'People' },
+          { key: 'guide_commission', label: 'Your commission', render: (r) => <b>{money(r.guide_commission)}</b> },
+          {
+            key: 'commission_status', label: 'Status',
+            render: (r) => (r.commission_status === 'paid'
+              ? <span className="pill">Paid {date(r.commission_paid_on)}</span>
+              : r.commission_status === 'cancelled'
+                ? <span className="pill grey">Booking cancelled</span>
+                : <span className="pill pending">Pending</span>),
+            csv: (r) => (r.commission_status === 'paid' ? `Paid ${date(r.commission_paid_on)}` : r.commission_status),
+          },
+        ]}
+      />
+      <DataTable
+        title="Payments received"
+        rows={data?.payouts}
+        loading={loading}
+        emptyText="No payments yet."
+        initialSort={{ key: 'paid_on', dir: 'desc' }}
+        columns={[
+          { key: 'paid_on', label: 'Paid on', render: (r) => date(r.paid_on) },
+          { key: 'amount', label: 'Amount', render: (r) => <b>{money(r.amount)}</b> },
+          { key: 'bookings_count', label: 'Bookings' },
+          { key: 'booking_refs', label: 'Booking IDs', render: (r) => <span className="muted">{r.booking_refs || '—'}</span> },
+          { key: 'method', label: 'How', render: (r) => label(r.method) },
+          { key: 'reference', label: 'Reference', render: (r) => r.reference || '—' },
+        ]}
+      />
+    </>
+  );
+}
+
 /* ---------------- My batches (Batch Creation) ---------------- */
 
 // The batches the guide is on (several trip groups travelling together):

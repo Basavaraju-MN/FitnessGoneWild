@@ -28,8 +28,10 @@ async function activeCoupons() {
 
 const getLookups = async () => {
   await ensureSchema(); // guides.admin_user_id (has_login)
-  const [lookups, coupons] = await Promise.all([dbops.getLookups(), activeCoupons()]);
-  return { ...lookups, coupons };
+  const commission = require('../commission/commissionManager');
+  const [lookups, coupons, referrers] = await Promise.all([dbops.getLookups(), activeCoupons(), commission.referrers().catch(() => [])]);
+  // "Referred by" dropdown: trek leads / guides and the whole team, with their rate
+  return { ...lookups, coupons, referrers };
 };
 
 module.exports = {

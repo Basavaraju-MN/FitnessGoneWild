@@ -23,7 +23,9 @@ const {
   paymentStatusFor,
 } = require('../common/rules');
 
-const getBookings = ({ departureId, customerId }) => dbops.getBookings({ departureId, customerId });
+// Each booking with its "Referred by guide" and commission
+const getBookings = async ({ departureId, customerId }) =>
+  require('../commission/commissionManager').withReferrals(await dbops.getBookings({ departureId, customerId }));
 
 async function getBooking(id) {
   const booking = await dbops.getBookingById(id);
@@ -36,9 +38,10 @@ async function getBooking(id) {
     require('./travellers').listTravellers(booking.id).catch(() => []),
   ]);
   const party = await require('./party').partyOf(booking.id);
+  const referral = (await require('../commission/commissionManager').referralsOf([booking.id]).catch(() => new Map())).get(Number(booking.id)) || { referred_by: null };
   // tickets: the price options booked ("2 × Chennai to Chennai"), if any
   // travellers: the other people on the booking (co-travellers)
-  return { ...booking, payments, ...refunds, tickets: tickets.get(booking.id) || [], travellers, party };
+  return { ...booking, payments, ...refunds, tickets: tickets.get(booking.id) || [], travellers, party, ...referral };
 }
 
 // Customers are added when they book; earlier leads with the same phone are linked
@@ -232,6 +235,15 @@ async function createBooking(admin, body) {
   // Save the invoice PDF straight away (ready to send from the ⋮ menu)
   await invoiceStore.ensureInvoice(bookingId, admin.id).catch((error) =>
     console.error('Invoice save failed:', error?.message || error));
+
+  // A guide who brought this customer: their commission (Guide Commissions)
+  if (body.referred_by || body.referred_guide_id) {
+    await require('../commission/commissionManager').setBookingReferral(admin, bookingId, {
+      referred_by: body.referred_by || undefined,
+      referred_guide_id: body.referred_by ? undefined : body.referred_guide_id,
+      guide_commission: body.guide_commission ?? '',
+    });
+  }
   return { id: bookingId };
 }
 
@@ -305,7 +317,14 @@ async function updateBooking(admin, id, body) {
     data.payment_status = paymentStatusFor(data.amount, Number(booking.amount_paid));
   }
 
-  if (!Object.keys(data).length) throw badRequest('Nothing to update');
+  // "Referred by guide" / commission: saved after the booking (a percent
+  // commission is worked out from the new amount)
+  const referralSent = body.referred_by !== undefined || body.referred_guide_id !== undefined || body.guide_commission !== undefined;
+  if (!Object.keys(data).length && !referralSent) throw badRequest('Nothing to update');
+  if (!Object.keys(data).length) {
+    await require('../commission/commissionManager').setBookingReferral(admin, booking.id, body);
+    return { id: booking.id };
+  }
 
   await dbops.updateBooking(booking.id, data);
 
@@ -320,6 +339,8 @@ async function updateBooking(admin, id, body) {
   await logActivity(admin, 'update', 'booking', booking.id, transportChanged
     ? `transport: ${booking.with_transport_people} with / ${booking.without_transport_people} without → ${data.with_transport_people} with / ${data.without_transport_people} without; ${Object.keys(data).join(', ')}`
     : Object.keys(data).join(', '));
+
+  if (referralSent) await require('../commission/commissionManager').setBookingReferral(admin, booking.id, body);
 
   // The invoice shows the transport and the pickup: a new version when either
   // changed (amount changes get one anyway when the invoice is next opened)

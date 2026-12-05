@@ -24,6 +24,7 @@ const SCREENS = [
   { module: 'bookings', label: 'Bookings', group: 'Bookings & Revenue' },
   { module: 'payments', label: 'Payments & Refunds', group: 'Bookings & Revenue' },
   { module: 'coupons', label: 'Coupons', group: 'Bookings & Revenue' },
+  { module: 'commissions', label: 'Guide Commissions', group: 'Bookings & Revenue' },
   { module: 'customers', label: 'Customers', group: 'Customer Management' },
   { module: 'enquiries', label: 'Enquiries & Leads', group: 'Customer Management' },
   { module: 'reviews', label: 'Reviews', group: 'Customer Management' },

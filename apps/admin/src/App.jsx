@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BookOpen, Bus, CalendarDays, Handshake, LogOut, ChartColumn, History, Image as ImageIcon, Info, LayoutDashboard,
+  BookOpen, Bus, CalendarDays, HandCoins, Handshake, LogOut, ChartColumn, History, Image as ImageIcon, Info, LayoutDashboard,
   Map as MapIcon, MapPin, MessagesSquare, Mountain, Settings as SettingsIcon,
   ShieldCheck, Star, Ticket, TicketPercent, UserRound, Users as UsersIcon, UsersRound, Wallet,
 } from 'lucide-react';
@@ -38,7 +38,8 @@ import Users from './pages/Users';
 import Settings from './pages/Settings';
 import Regions from './pages/Regions';
 import B2BVendors from './pages/B2BVendors';
-import { LeadBalances, LeadBatches, LeadCustomers, LeadDashboard, LeadProfile, LeadTrips } from './pages/TrekLead';
+import { LeadBalances, LeadBatches, LeadCustomers, LeadDashboard, LeadProfile, LeadReferrals, LeadTrips } from './pages/TrekLead';
+import Commissions from './pages/Commissions';
 
 // Sidebar sections, in menu order
 const GROUPS = [
@@ -63,6 +64,7 @@ const PAGES = [
   { id: 'bookings', label: 'Bookings', icon: Ticket, component: Bookings, group: 'Bookings & Revenue' },
   { id: 'payments', label: 'Payments', icon: Wallet, component: Payments, group: 'Bookings & Revenue' },
   { id: 'coupons', label: 'Coupons', icon: TicketPercent, component: Coupons, group: 'Bookings & Revenue' },
+  { id: 'commissions', label: 'Guide Commissions', icon: HandCoins, component: Commissions, group: 'Bookings & Revenue' },
   { id: 'customers', label: 'Customers', icon: UsersIcon, component: Customers, group: 'Customer Management' },
   { id: 'enquiries', label: 'Enquiries & Leads', icon: MessagesSquare, component: Enquiries, group: 'Customer Management' },
   { id: 'reviews', label: 'Reviews', icon: Star, component: Reviews, group: 'Customer Management' },
@@ -83,6 +85,7 @@ const LEAD_PAGES = [
   { id: 'my-batches', label: 'My Batches', icon: Bus, component: LeadBatches, group: 'My Work' },
   { id: 'my-customers', label: 'Customers', icon: UsersIcon, component: LeadCustomers, group: 'My Work' },
   { id: 'balances', label: 'Payment Balances', icon: Wallet, component: LeadBalances, group: 'My Work' },
+  { id: 'my-referrals', label: 'My Referrals', icon: HandCoins, component: LeadReferrals, group: 'My Work' },
   { id: 'profile', label: 'Profile', icon: UserRound, component: LeadProfile, group: 'Account' },
 ];
 

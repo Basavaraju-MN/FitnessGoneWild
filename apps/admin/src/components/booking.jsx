@@ -39,6 +39,108 @@ const soldByField = (lookups, current) => {
   };
 };
 
+/* ---------- "Referred by": who brought the customer ----------
+ * A trek lead / guide or anyone of the team (admin, sales, operations).
+ * They get a commission on the booking (their usual rate, or an amount typed
+ * here), a guide sees it in the guide portal (My Referrals), and the office
+ * pays it from the Guide Commissions screen. Chosen right in the Bookings list.
+ * A commission already paid cannot be changed (undo the payout first).
+ */
+export const referralText = (b) => {
+  if (!b?.referred_by) return '';
+  const state = b.commission_payout_id ? `paid ${date(b.commission_paid_on)}` : b.status === 'cancelled' ? 'cancelled (no commission)' : 'pending';
+  return `${b.referred_name} (${b.referred_role}) · ${money(b.guide_commission || 0)} · ${state}`;
+};
+
+// The list shows name · role · rate; the closed dropdown only the name
+const referrerOptions = (lookups) => (lookups?.referrers || []).map((r) => ({
+  value: r.key,
+  short: r.name,
+  label: `${r.name} · ${r.role_label}${r.rate_text ? ` · ${r.rate_text}` : ''}`,
+}));
+
+export function ReferredBySelect({ booking, onSaved }) {
+  const toast = useToast();
+  const { lookups } = useAdmin();
+  const [saving, setSaving] = useState(false);
+  const [editingAmount, setEditingAmount] = useState(false);
+  const options = referrerOptions(lookups);
+  // Someone no longer in the list (deactivated): still shown
+  if (booking.referred_by && !options.some((o) => o.value === booking.referred_by)) {
+    options.push({ value: booking.referred_by, short: booking.referred_name || 'Someone', label: `${booking.referred_name || 'Someone'} (inactive)` });
+  }
+  const paid = Boolean(booking.commission_payout_id);
+
+  const save = async (body, done) => {
+    setSaving(true);
+    try {
+      await api(`/bookings/${booking.id}`, { method: 'PATCH', body });
+      toast(done);
+      onSaved?.();
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+  // A new person: their usual rate (the amount can be changed with ✎)
+  const change = (next) => {
+    const name = options.find((o) => o.value === next)?.short;
+    save({ referred_by: next || '', guide_commission: '' }, next ? `${booking.booking_ref}: referred by ${name}` : `${booking.booking_ref}: referral removed`);
+  };
+
+  return (
+    <div className="referred-by" onClick={(event) => event.stopPropagation()}>
+      <SearchSelect
+        className="sold-by-select"
+        value={booking.referred_by || ''}
+        disabled={saving || paid}
+        ariaLabel={`Referred by for ${booking.booking_ref}`}
+        onChange={change}
+        placeholder="No one"
+        options={options}
+      />
+      {/* Commission badge on the same line: amber = to pay (click to change), green = paid */}
+      {booking.referred_by && (() => {
+        const state = paid ? 'paid' : booking.status === 'cancelled' ? 'cancelled' : 'pending';
+        const title = paid
+          ? `Commission paid on ${date(booking.commission_paid_on)}`
+          : state === 'cancelled' ? 'Booking cancelled: no commission' : 'Commission to pay · click to change the amount';
+        return (
+          <button
+            type="button"
+            className={`commission-badge ${state}`}
+            title={title}
+            disabled={paid || saving}
+            onClick={() => setEditingAmount(true)}
+          >
+            {money(booking.guide_commission || 0)}
+            {paid && <span aria-hidden="true">✓</span>}
+          </button>
+        );
+      })()}
+      {editingAmount && (
+        <FormModal
+          title={`Commission · ${booking.booking_ref}`}
+          initial={{ guide_commission: booking.guide_commission ?? '' }}
+          fields={[{
+            name: 'guide_commission', label: `Commission for ${booking.referred_name} (₹)`, type: 'number', min: 0, step: '0.01', full: true,
+            placeholder: 'Empty = their usual rate',
+            hint: `${booking.people} people · booking total ${money(booking.amount)}`,
+          }]}
+          onClose={() => setEditingAmount(false)}
+          onSubmit={async (values) => {
+            await api(`/bookings/${booking.id}`, { method: 'PATCH', body: { referred_by: booking.referred_by, guide_commission: values.guide_commission ?? '' } });
+            toast('Commission saved');
+            setEditingAmount(false);
+            onSaved?.();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 /* ---------- "Sold by" dropdown in the bookings list ----------
  * Changes the booking's sales representative straight from the table
  * (e.g. a website booking, which has none). Saved as soon as it changes.
@@ -830,6 +932,7 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
     ['Pickup', booking.pickup_name || '—'],
     ['Booked on', `${dateTime(booking.booked_at)}${booking.merchant_order_id ? ' · on the website' : ''}`],
     ['Sold by', booking.sold_by_name || 'Not assigned'],
+    ...(booking.referred_by ? [['Referred by', referralText(booking)]] : []),
     ['Trip amount (without GST)', money(Number(booking.amount) / (1 + Number(lookups?.gstPercent ?? 5) / 100))],
     [`GST (${Number(lookups?.gstPercent ?? 5)}%)`, money(Number(booking.amount) - Number(booking.amount) / (1 + Number(lookups?.gstPercent ?? 5) / 100))],
     ...(booking.coupon_code ? [['Coupon', `${booking.coupon_code} · −${money(booking.discount_amount)} (after GST)`]] : []),

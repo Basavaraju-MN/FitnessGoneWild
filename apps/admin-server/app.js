@@ -31,6 +31,8 @@ function createAdminRouter() {
   require('./components/b2b/b2bManager').ensureSchema().catch((error) => console.error('B2B tables:', error?.message || error));
   // New trip columns: "Also show in its category", "Other names people search"
   require('./components/package/tripSchema').ensureSchema().catch((error) => console.error('Trip columns:', error?.message || error));
+  // Guide commissions: referral columns and guide_payouts
+  require('./components/commission/commissionManager').ensureSchema().catch((error) => console.error('Guide commissions tables:', error?.message || error));
   // Co-travellers of a booking (booking_travellers)
   require('./components/booking/travellers').ensureTable().catch((error) => console.error('Booking travellers table:', error?.message || error));
 

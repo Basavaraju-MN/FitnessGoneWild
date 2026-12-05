@@ -426,6 +426,24 @@ exports.leaveParty = async (req, res, next) => {
   }
 };
 
+// Guide commissions (bookings a guide brought, and paying them)
+const commission = require('../components/commission/commissionManager');
+const handle = (work, message) => async (req, res, next) => {
+  try {
+    const data = await work(req);
+    return res.status(200).json({ success: true, message, data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.getCommissions = handle(() => commission.summary(), 'Commissions fetched');
+// :key = 'g-7' (a guide) or 'u-3' (a team member)
+exports.getPersonCommissions = handle((req) => commission.personDetail(req.params.key), 'Commissions fetched');
+exports.setCommissionRate = handle((req) => commission.setRate(req.admin, req.params.key, req.body || {}), 'Commission rate saved');
+exports.createCommissionPayout = handle((req) => commission.createPayout(req.admin, req.params.key, req.body || {}), 'Payout saved');
+exports.deleteGuidePayout = handle((req) => commission.deletePayout(req.admin, idParam(req)), 'Payout undone');
+exports.getLeadReferrals = handle((req) => commission.myReferrals(req.admin), 'Referrals fetched');
+
 exports.deleteBooking = async (req, res, next) => {
   try {
     const data = await bookingManager.deleteBooking(req.admin, idParam(req), req.body || {});

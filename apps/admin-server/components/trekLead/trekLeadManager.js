@@ -19,7 +19,7 @@ const { ensureSchema } = require('./trekLeadSchema');
 // Role of a guide's login account
 const ROLE = 'trek_lead';
 // Screens of the guide portal (ids of the admin app's pages)
-const LEAD_PAGES = ['dashboard', 'my-trips', 'my-batches', 'my-customers', 'balances', 'profile'];
+const LEAD_PAGES = ['dashboard', 'my-trips', 'my-batches', 'my-customers', 'balances', 'my-referrals', 'profile'];
 
 const ACTIVE = "b.status IN ('confirmed','completed')";
 // Guides of each trip date: on the whole trip (departure_guides) or on one
