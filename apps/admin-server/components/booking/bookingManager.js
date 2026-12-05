@@ -29,13 +29,16 @@ async function getBooking(id) {
   const booking = await dbops.getBookingById(id);
   if (!booking) throw notFound('Booking not found');
 
-  const [payments, refunds, tickets] = await Promise.all([
+  const [payments, refunds, tickets, travellers] = await Promise.all([
     dbops.getBookingPayments(booking.id),
     refundManager.getRefundsForBooking(booking),
     dbops.getBookingTicketOptions([booking.id]),
+    require('./travellers').listTravellers(booking.id).catch(() => []),
   ]);
+  const party = await require('./party').partyOf(booking.id);
   // tickets: the price options booked ("2 × Chennai to Chennai"), if any
-  return { ...booking, payments, ...refunds, tickets: tickets.get(booking.id) || [] };
+  // travellers: the other people on the booking (co-travellers)
+  return { ...booking, payments, ...refunds, tickets: tickets.get(booking.id) || [], travellers, party };
 }
 
 // Customers are added when they book; earlier leads with the same phone are linked
@@ -347,6 +350,8 @@ async function deleteBooking(admin, id, { confirm } = {}) {
   }
 
   const details = await dbops.getBookingById(booking.id);
+  // Out of its party first (when it was the lead, the next one leads)
+  await require('./party').leave(admin, booking.id, { log: false }).catch(() => {});
   // Seats first: a cancelled booking already gave them back
   if (isActiveBooking(booking.status) && booking.departure_id) {
     await dbops.changeDepartureSeats(booking.departure_id, -Number(booking.people || 0));
@@ -476,8 +481,9 @@ async function moveBooking(admin, id, body = {}) {
     throw badRequest(`Only ${Math.max(0, seatsLeft)} seat${seatsLeft === 1 ? '' : 's'} left on ${showDate(to.start_date)} (this booking has ${people}). Tick "Move even if full" to move it anyway.`);
   }
 
-  // Its trip group belongs to the old date: the booking leaves it
+  // Its trip group and party belong to the old date: the booking leaves them
   await require('../trekLead/trekLeadSchema').ensureSchema();
+  await require('./party').leave(admin, booking.id, { log: false }).catch(() => {});
   await dbops.updateBooking(booking.id, {
     trip_group_id: null,
     departure_id: to.id,

@@ -80,8 +80,16 @@ async function getDeparture(id) {
 
   const [customers, groups] = await Promise.all([dbops.getDepartureCustomers(id), tripGroups.listGroups(id)]);
   // Price options each customer booked ("2 × Chennai to Chennai"), if any
-  const tickets = await dbops.getBookingTicketOptions(customers.map((c) => c.id));
-  return { ...departure, groups, customers: customers.map((c) => ({ ...c, tickets: tickets.get(c.id) || [] })) };
+  const ids = customers.map((c) => c.id);
+  const [tickets, travellers] = await Promise.all([
+    dbops.getBookingTicketOptions(ids),
+    require('../booking/travellers').travellersOf(ids).catch(() => new Map()),
+  ]);
+  return {
+    ...departure,
+    groups,
+    customers: await require('../booking/party').withParties(customers.map((c) => ({ ...c, tickets: tickets.get(c.id) || [], travellers: travellers.get(c.id) || [] }))),
+  };
 }
 
 async function createDeparture(admin, body) {

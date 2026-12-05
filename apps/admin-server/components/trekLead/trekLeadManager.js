@@ -227,7 +227,7 @@ async function myTrip(admin, departureId) {
     pending_amount: sum('balance_amount'),
     groups: wholeTrip ? allGroups : myGroups,
     my_groups: wholeTrip ? [] : myGroups,
-    customers: customers.map((c) => ({ ...c, tickets: tickets.get(c.id) || [] })),
+    customers: await require('../booking/party').withParties(customers.map((c) => ({ ...c, tickets: tickets.get(c.id) || [] }))),
   };
 }
 
@@ -272,7 +272,7 @@ async function myBatch(admin, batchId) {
     ? await executeQuery(`${SQL.bookings} WHERE b.trip_group_id IN (?) AND b.status <> 'transferred' ORDER BY b.status = 'cancelled', p.sort_order, c.name`, [ids])
     : [];
   const tickets = await dbops.getBookingTicketOptions(customers.map((c) => c.id));
-  return { ...batch, groups, customers: customers.map((c) => ({ ...c, tickets: tickets.get(c.id) || [] })) };
+  return { ...batch, groups, customers: await require('../booking/party').withParties(customers.map((c) => ({ ...c, tickets: tickets.get(c.id) || [] }))) };
 }
 
 // Every booking on the guide's trips (Customers and Payment balances screens)
@@ -282,7 +282,7 @@ async function myCustomers(admin) {
     executeQuery(`${SQL.bookings} WHERE b.departure_id IN (${MINE}) AND b.status <> 'transferred' ORDER BY d.start_date DESC, c.name`, [admin.id]),
     access(admin),
   ]);
-  return rows.filter(can.sees);
+  return require('../booking/party').withParties(rows.filter(can.sees));
 }
 
 // One booking with its payments, only on the guide's own trips
@@ -293,11 +293,12 @@ async function myBooking(admin, bookingId) {
   const [booking] = await executeQuery(`${SQL.bookings} WHERE b.id = ? AND b.status <> 'transferred' AND b.departure_id IN (${MINE})`, [id, admin.id]);
   if (!booking || !(await access(admin)).sees(booking)) throw notFound('Booking not found');
 
-  const [payments, tickets] = await Promise.all([
+  const [payments, tickets, travellers] = await Promise.all([
     executeQuery(SQL.payments, [id]),
     dbops.getBookingTicketOptions([id]),
+    require('../booking/travellers').listTravellers(id).catch(() => []),
   ]);
-  return { ...booking, payments, tickets: tickets.get(id) || [] };
+  return { ...booking, payments, tickets: tickets.get(id) || [], travellers, party: await require('../booking/party').partyOf(id) };
 }
 
 /* ---------------- Collect a balance through PhonePe ---------------- */

@@ -84,6 +84,193 @@ export function SoldBySelect({ booking, onSaved }) {
   );
 }
 
+/* ---------- Co-travellers of a booking ---------- */
+const GENDERS = [
+  { value: 'male', label: 'Male' },
+  { value: 'female', label: 'Female' },
+  { value: 'other', label: 'Other' },
+];
+const travellerFields = [
+  { name: 'name', label: 'Name', required: true, full: true },
+  { name: 'phone', label: 'Mobile (optional)', placeholder: '10 digits' },
+  { name: 'age', label: 'Age (optional)', type: 'number', min: 1, max: 120 },
+  { name: 'gender', label: 'Gender (optional)', type: 'select', placeholder: '—', options: GENDERS },
+];
+
+// The people on a booking: the customer who booked + the co-travellers the
+// office adds (a booking of N people has the customer + N − 1 co-travellers)
+function BookingTravellers({ booking, onChanged }) {
+  const toast = useToast();
+  const [form, setForm] = useState(null); // null | 'new' | traveller
+  const list = booking.travellers || [];
+  const max = Math.max(0, Number(booking.people) - 1);
+  const missing = Math.max(0, max - list.length);
+
+  const remove = async (t) => {
+    if (!window.confirm(`Remove ${t.name} from this booking?`)) return;
+    try {
+      await api(`/booking-travellers/${t.id}`, { method: 'DELETE' });
+      toast(`${t.name} removed`);
+      onChanged();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  };
+
+  return (
+    <div className="modal-section">
+      <div className="travellers-head">
+        <h3>Travellers ({1 + list.length} of {booking.people})</h3>
+        {missing > 0 && <button type="button" className="btn small" onClick={() => setForm('new')}>+ Add co-traveller</button>}
+      </div>
+      <table className="table">
+        <thead><tr><th>#</th><th>Name</th><th>Mobile</th><th>Age</th><th>Gender</th><th /></tr></thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td><b>{booking.customer_name}</b> <span className="muted">(booked)</span></td>
+            <td>{booking.customer_phone || '—'}</td>
+            <td>—</td><td>—</td><td />
+          </tr>
+          {list.map((t, i) => (
+            <tr key={t.id}>
+              <td>{i + 2}</td>
+              <td>{t.name}</td>
+              <td>{t.phone || '—'}</td>
+              <td>{t.age || '—'}</td>
+              <td>{t.gender ? label(t.gender) : '—'}</td>
+              <td className="travellers-actions">
+                <button type="button" className="btn alt small" onClick={() => setForm(t)}>Edit</button>
+                <button type="button" className="btn alt small" onClick={() => remove(t)}>Remove</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {missing > 0 && (
+        <p className="muted" style={{ marginBottom: 0 }}>
+          {missing} more {missing === 1 ? 'name' : 'names'} to add ({booking.people} people on this booking).
+        </p>
+      )}
+
+      {form && (
+        <FormModal
+          title={form === 'new' ? 'Add co-traveller' : `Edit ${form.name}`}
+          initial={form === 'new' ? {} : form}
+          fields={travellerFields}
+          submitLabel={form === 'new' ? 'Add' : 'Save'}
+          onClose={() => setForm(null)}
+          onSubmit={async (values) => {
+            if (form === 'new') {
+              await api(`/bookings/${booking.id}/travellers`, { method: 'POST', body: values });
+              toast(`${values.name} added`);
+            } else {
+              await api(`/booking-travellers/${form.id}`, { method: 'PATCH', body: values });
+              toast('Traveller updated');
+            }
+            setForm(null);
+            onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ---------- Combined bookings ("party") ---------- */
+// Bookings of the same trip date travelling together (customer A 3 people +
+// customer B 2 = a party of 5). Each keeps its own payments and invoice.
+function BookingParty({ booking, onChanged, onOpenBooking }) {
+  const toast = useToast();
+  const [choosing, setChoosing] = useState(null); // null | list of bookings to choose from
+  const p = booking.party;
+  const live = !['cancelled', 'transferred'].includes(booking.status);
+
+  const openChooser = async () => {
+    try {
+      const { data } = await api(`/bookings/${booking.id}/party-candidates`);
+      if (!data.length) return toast('No other bookings on this trip date to combine with', 'error');
+      setChoosing(data);
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  };
+  const leave = async () => {
+    if (!window.confirm(`Take ${booking.booking_ref} out of this party? Its payments and invoice stay as they are.`)) return;
+    try {
+      await api(`/bookings/${booking.id}/party`, { method: 'DELETE' });
+      toast('Removed from the party');
+      onChanged();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  };
+
+  if (!p && !live) return null;
+  return (
+    <div className="modal-section">
+      <div className="travellers-head">
+        <h3>{p ? `Party of ${p.people} people` : 'Party'}</h3>
+        <div>
+          {live && <button type="button" className="btn small" onClick={openChooser}>+ Combine with another booking</button>}
+          {p && <button type="button" className="btn alt small" style={{ marginLeft: 6 }} onClick={leave}>Remove from party</button>}
+        </div>
+      </div>
+      {p ? (
+        <table className="table">
+          <thead><tr><th>Booking</th><th>Customer</th><th>People</th><th>Balance</th><th>Status</th></tr></thead>
+          <tbody>
+            {p.bookings.map((b) => (
+              <tr key={b.id} className={Number(b.id) === Number(booking.id) ? 'party-current' : ''}>
+                <td>
+                  {Number(b.id) === Number(booking.id) || !onOpenBooking
+                    ? <b>{b.booking_ref}</b>
+                    : <button type="button" className="linklike" onClick={() => onOpenBooking(b.id)}>{b.booking_ref}</button>}
+                  {b.is_lead ? <span className="muted"> · lead</span> : null}
+                </td>
+                <td>{b.customer_name}</td>
+                <td>{b.people}</td>
+                <td>{money(b.balance_amount)}</td>
+                <td><Pill value={b.status} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted" style={{ margin: 0 }}>
+          Booked together with another customer on this trip date? Combine the bookings: they are shown as one party
+          in Trip Coordination, the Excel and the guide portal. Each keeps its own payments and invoice.
+        </p>
+      )}
+
+      {choosing && (
+        <FormModal
+          title={`Combine with ${booking.booking_ref}`}
+          submitLabel="Combine"
+          fields={[
+            {
+              name: 'booking_id', label: 'Booking on the same trip date', type: 'select', required: true, full: true,
+              placeholder: 'Choose a booking…',
+              options: choosing.map((b) => ({
+                value: b.id,
+                label: `${b.customer_name} · ${b.people} ${Number(b.people) === 1 ? 'person' : 'people'} · ${b.booking_ref}${b.party_lead_id ? ' (in another party: it moves with its party)' : ''}`,
+              })),
+              hint: 'Both bookings stay as they are (money, invoice); they are only shown together as one party.',
+            },
+          ]}
+          onClose={() => setChoosing(null)}
+          onSubmit={async (values) => {
+            await api(`/bookings/${booking.id}/party`, { method: 'POST', body: { booking_id: Number(values.booking_id) } });
+            toast('Bookings combined');
+            setChoosing(null);
+            onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 /* ---------- New booking (phone / WhatsApp / walk-in) ---------- */
 export function NewBookingModal({ departureId, onClose, onSaved }) {
   const toast = useToast();
@@ -711,6 +898,9 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
           </div>
           {booking.notes && <p className="muted" style={{ marginBottom: 0 }}>📝 {booking.notes}</p>}
         </div>
+
+        <BookingTravellers booking={booking} onChanged={changed} />
+        <BookingParty booking={booking} onChanged={changed} />
 
         <div className="modal-section">
           <h3>Payments</h3>

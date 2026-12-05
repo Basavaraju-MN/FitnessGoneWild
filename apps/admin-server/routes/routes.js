@@ -121,6 +121,14 @@ router.post('/bookings', can('bookings'), controller.createBooking);
 router.patch('/bookings/:id', can('bookings'), controller.updateBooking);
 // Change date: moves the booking (and its seats) to another date of the trip
 router.post('/bookings/:id/move', can('bookings'), controller.moveBooking);
+// Co-travellers: the names of the other people on a booking
+router.post('/bookings/:id/travellers', can('bookings'), controller.addBookingTraveller);
+router.patch('/booking-travellers/:id', can('bookings'), controller.updateBookingTraveller);
+router.delete('/booking-travellers/:id', can('bookings'), controller.removeBookingTraveller);
+// Combine bookings of one trip date into a party (each keeps its own money)
+router.get('/bookings/:id/party-candidates', can('bookings'), controller.getPartyCandidates);
+router.post('/bookings/:id/party', can('bookings'), controller.combineBookings);
+router.delete('/bookings/:id/party', can('bookings'), controller.leaveParty);
 // Deletes the booking and its payments everywhere: needs Bookings and Payments
 router.delete('/bookings/:id', can('bookings'), can('payments'), controller.deleteBooking);
 router.post('/bookings/:id/payments', can('bookings'), controller.addBookingPayment);

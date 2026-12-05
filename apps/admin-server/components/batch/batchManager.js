@@ -131,7 +131,9 @@ async function getBatch(id) {
     executeQuery(SQL.batchGroups, [batch.id]),
     executeQuery(SQL.customers, [batch.id]),
   ]);
-  return { ...batch, groups, customers };
+  // Each customer's co-travellers (shown in the Excel export)
+  const travellers = await require('../booking/travellers').travellersOf(customers.map((c) => c.id)).catch(() => new Map());
+  return { ...batch, groups, customers: await require('../booking/party').withParties(customers.map((c) => ({ ...c, travellers: travellers.get(c.id) || [] }))) };
 }
 
 // Checks the chosen groups: they exist and are not in another batch

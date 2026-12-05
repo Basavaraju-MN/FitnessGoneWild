@@ -402,6 +402,7 @@ const sqlqueries = {
     ['booking_payments', 'DELETE FROM booking_payments WHERE booking_id = ?', 'id'],
     ['booking_refunds', 'DELETE FROM booking_refunds WHERE booking_id = ?', 'id'],
     ['booking_ticket_options', 'DELETE FROM booking_ticket_options WHERE booking_id = ?', 'id'],
+    ['booking_travellers', 'DELETE FROM booking_travellers WHERE booking_id = ?', 'id'],
     ['booking_invoices', 'DELETE FROM booking_invoices WHERE booking_id = ?', 'id'],
     ['whatsapp_messages', 'DELETE FROM whatsapp_messages WHERE booking_id = ?', 'id'],
   ],

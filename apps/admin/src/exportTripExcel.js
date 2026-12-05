@@ -27,6 +27,88 @@ const travelLabel = (r) => {
  */
 export const NO_GROUP_EXPORT = 'none';
 
+// Combined bookings ("party") next to each other, in the order of the first
+// of them in the list
+function partyOrder(list) {
+  const out = [];
+  const done = new Set();
+  for (const c of list) {
+    if (done.has(c.id)) continue;
+    const members = c.party ? list.filter((x) => x.party && Number(x.party.lead_id) === Number(c.party.lead_id)) : [c];
+    for (const m of members) {
+      if (!done.has(m.id)) {
+        out.push(m);
+        done.add(m.id);
+      }
+    }
+  }
+  return out;
+}
+
+// One light colour per party (Party 1, Party 2…), so its bookings stand out
+const PARTY_FILLS = ['FFFFF1CC', 'FFDDEBF7', 'FFE4DFEC', 'FFE2EFDA', 'FFFCE4EC', 'FFDDF3F5'];
+const solid = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+
+/**
+ * The customer rows of a sheet: one row per booking (numbered), then one
+ * indented grey row per co-traveller under it ("↳ Anil Kumar", mobile, age,
+ * gender), and the party in the last column. People and money are only on
+ * the booking rows, so the totals stay right.
+ * values(c): the sheet's own columns for a booking; detailKey: the column
+ * that shows "Co-traveller · 29 yrs · Male". Returns the last row number.
+ */
+function addCustomerRows(sheet, list, values, detailKey) {
+  const parties = new Map(); // party lead id -> 1, 2, …
+  let last = null;
+  partyOrder(list).forEach((c, i) => {
+    let party = '';
+    let fill = null;
+    if (c.party) {
+      if (!parties.has(c.party.lead_id)) parties.set(c.party.lead_id, parties.size + 1);
+      const k = parties.get(c.party.lead_id);
+      party = `Party ${k} · ${c.party.people} people${Number(c.party.lead_id) === Number(c.id) ? ' (lead)' : ''}`;
+      fill = PARTY_FILLS[(k - 1) % PARTY_FILLS.length];
+    }
+
+    const row = sheet.addRow({ no: i + 1, name: c.customer_name, phone: c.customer_phone, ...values(c), party });
+    row.eachCell({ includeEmpty: true }, (cell) => { cell.border = border; });
+    row.getCell('name').font = { bold: true };
+    // Mobile as text so Excel keeps it as typed
+    row.getCell('phone').numFmt = '@';
+    ['total', 'paid', 'balance'].forEach((key) => { row.getCell(key).numFmt = rupees; });
+    if (Number(c.balance_amount) > 0) row.getCell('balance').font = { bold: true, color: { argb: 'FFB3261E' } };
+    if (fill) {
+      row.getCell('no').fill = solid(fill);
+      row.getCell('party').fill = solid(fill);
+      row.getCell('party').font = { bold: true };
+    }
+    last = row.number;
+
+    // Co-travellers: under their customer, indented and grey
+    for (const t of c.travellers || []) {
+      const info = ['Co-traveller', t.age ? `${t.age} yrs` : '', t.gender ? t.gender[0].toUpperCase() + t.gender.slice(1) : '']
+        .filter(Boolean).join(' · ');
+      const sub = sheet.addRow({ name: `    ↳ ${t.name}`, phone: t.phone || '', [detailKey]: info });
+      sub.eachCell({ includeEmpty: true }, (cell) => {
+        cell.border = border;
+        cell.fill = solid('FFF6F7F9');
+        cell.font = { italic: true, color: { argb: 'FF555F6D' } };
+      });
+      sub.getCell('phone').numFmt = '@';
+      if (fill) sub.getCell('no').fill = solid(fill);
+      last = sub.number;
+    }
+  });
+  return last;
+}
+
+// "3 bookings · 8 people · 4 co-travellers named"
+const customersLine = (list) => {
+  const people = list.reduce((s, c) => s + Number(c.people || 0), 0);
+  const named = list.reduce((s, c) => s + (c.travellers?.length || 0), 0);
+  return `${list.length} booking${list.length === 1 ? '' : 's'} · ${people} ${people === 1 ? 'person' : 'people'}${named ? ` · ${named} co-traveller${named === 1 ? '' : 's'} named` : ''}`;
+};
+
 export async function exportTripExcel(departure, { groupId } = {}) {
   const { default: ExcelJS } = await import('exceljs');
 
@@ -91,8 +173,9 @@ function fillCustomerSheet(sheet, departure, code, { group, list }) {
     { key: 'balance', width: 16 },
     { key: 'status', width: 12 },
     { key: 'booking', width: 17 },
+    { key: 'party', width: 24 },
   ];
-  const lastCol = 'K';
+  const lastCol = 'L';
 
   /* ---------- Trip (and group) details on top ---------- */
   sheet.mergeCells(`A1:${lastCol}1`);
@@ -109,7 +192,7 @@ function fillCustomerSheet(sheet, departure, code, { group, list }) {
     ['Trip code', departure.trip_code || 'Not given yet'],
     ...(group ? [['Group', group.name]] : group === null ? [['Group', 'Not grouped']] : []),
     ['Guide', tripGuide ? `${tripGuide}${!departure.guide_names && departure.guide_phone ? ` · ${departure.guide_phone}` : ''}` : 'Not assigned'],
-    ['Customers', `${list.length} booking${list.length === 1 ? '' : 's'} · ${sum('people')} ${sum('people') === 1 ? 'person' : 'people'}`],
+    ['Customers', customersLine(list)],
   ];
   details.forEach(([label, value], i) => {
     const row = sheet.getRow(2 + i);
@@ -122,7 +205,7 @@ function fillCustomerSheet(sheet, departure, code, { group, list }) {
 
   /* ---------- Customer table ---------- */
   const headRow = sheet.getRow(details.length + 3);
-  ['#', 'Customer name', 'Mobile number', 'People', 'Transport', 'Pickup point', 'Total (₹)', 'Advance paid (₹)', 'Remaining balance (₹)', 'Payment', 'Booking ID']
+  ['#', 'Customer name', 'Mobile number', 'People', 'Transport', 'Pickup point', 'Total (₹)', 'Advance paid (₹)', 'Remaining balance (₹)', 'Payment', 'Booking ID', 'Party (booked together)']
     .forEach((text, i) => {
       const cell = headRow.getCell(i + 1);
       cell.value = text;
@@ -134,32 +217,21 @@ function fillCustomerSheet(sheet, departure, code, { group, list }) {
   headRow.height = 30;
   const firstDataRow = headRow.number + 1;
 
-  list.forEach((c, i) => {
-    const row = sheet.addRow({
-      no: i + 1,
-      name: c.customer_name,
-      phone: c.customer_phone,
-      people: Number(c.people),
-      transport: travelLabel(c),
-      pickup: c.pickup_name ? `${c.pickup_name}${c.pickup_address ? ` – ${c.pickup_address}` : ''}` : 'Self',
-      total: Number(c.amount),
-      paid: Number(c.amount_paid),
-      balance: Number(c.balance_amount),
-      status: Number(c.balance_amount) > 0 ? (Number(c.amount_paid) > 0 ? 'Advance' : 'Unpaid') : 'Paid',
-      booking: c.booking_ref,
-    });
-    row.eachCell({ includeEmpty: true }, (cell) => { cell.border = border; });
-    // Mobile as text so Excel keeps it as typed
-    row.getCell('phone').numFmt = '@';
-    ['total', 'paid', 'balance'].forEach((key) => { row.getCell(key).numFmt = rupees; });
-    if (Number(c.balance_amount) > 0) row.getCell('balance').font = { bold: true, color: { argb: 'FFB3261E' } };
-  });
+  const last = addCustomerRows(sheet, list, (c) => ({
+    people: Number(c.people),
+    transport: travelLabel(c),
+    pickup: c.pickup_name ? `${c.pickup_name}${c.pickup_address ? ` – ${c.pickup_address}` : ''}` : 'Self',
+    total: Number(c.amount),
+    paid: Number(c.amount_paid),
+    balance: Number(c.balance_amount),
+    status: Number(c.balance_amount) > 0 ? (Number(c.amount_paid) > 0 ? 'Advance' : 'Unpaid') : 'Paid',
+    booking: c.booking_ref,
+  }), 'transport');
 
   if (!list.length) {
     sheet.addRow({ name: group === undefined ? 'No customers on this trip yet.' : 'No customers in this group yet.' });
   } else {
     // Totals (formulas, so they stay right if the sheet is edited)
-    const last = firstDataRow + list.length - 1;
     const total = sheet.addRow({
       name: 'Total',
       people: { formula: `SUM(D${firstDataRow}:D${last})`, result: sum('people') },
@@ -208,8 +280,9 @@ export async function exportBatchExcel(batch) {
     { key: 'balance', width: 16 },
     { key: 'status', width: 11 },
     { key: 'booking', width: 17 },
+    { key: 'party', width: 24 },
   ];
-  const lastCol = 'L';
+  const lastCol = 'M';
 
   sheet.mergeCells(`A1:${lastCol}1`);
   const title = sheet.getCell('A1');
@@ -221,7 +294,7 @@ export async function exportBatchExcel(batch) {
 
   const details = [
     ...(batch.groups || []).map((g) => [`${g.trip_code || 'Trip'} · ${g.name}`, `${g.trip_name} · ${dates(g)} · ${list.filter((c) => Number(c.trip_group_id) === Number(g.id)).reduce((s, c) => s + Number(c.people || 0), 0)} people`]),
-    ['Customers', `${list.length} booking${list.length === 1 ? '' : 's'} · ${sum('people')} ${sum('people') === 1 ? 'person' : 'people'}`],
+    ['Customers', customersLine(list)],
   ];
   details.forEach(([text, value], i) => {
     const row = sheet.getRow(2 + i);
@@ -233,7 +306,7 @@ export async function exportBatchExcel(batch) {
   });
 
   const headRow = sheet.getRow(details.length + 3);
-  ['#', 'Customer name', 'Mobile number', 'People', 'Trip', 'Group', 'Pickup point', 'Total (₹)', 'Advance paid (₹)', 'Remaining balance (₹)', 'Payment', 'Booking ID']
+  ['#', 'Customer name', 'Mobile number', 'People', 'Trip', 'Group', 'Pickup point', 'Total (₹)', 'Advance paid (₹)', 'Remaining balance (₹)', 'Payment', 'Booking ID', 'Party (booked together)']
     .forEach((text, i) => {
       const cell = headRow.getCell(i + 1);
       cell.value = text;
@@ -245,31 +318,21 @@ export async function exportBatchExcel(batch) {
   headRow.height = 30;
   const firstDataRow = headRow.number + 1;
 
-  list.forEach((c, i) => {
-    const row = sheet.addRow({
-      no: i + 1,
-      name: c.customer_name,
-      phone: c.customer_phone,
-      people: Number(c.people),
-      trip: `${c.trip_code ? `${c.trip_code} · ` : ''}${c.trip_name}`,
-      group: c.group_name || '',
-      pickup: c.pickup_name ? `${c.pickup_name}${c.pickup_address ? ` – ${c.pickup_address}` : ''}` : 'Self',
-      total: Number(c.amount),
-      paid: Number(c.amount_paid),
-      balance: Number(c.balance_amount),
-      status: Number(c.balance_amount) > 0 ? (Number(c.amount_paid) > 0 ? 'Advance' : 'Unpaid') : 'Paid',
-      booking: c.booking_ref,
-    });
-    row.eachCell({ includeEmpty: true }, (cell) => { cell.border = border; });
-    row.getCell('phone').numFmt = '@';
-    ['total', 'paid', 'balance'].forEach((key) => { row.getCell(key).numFmt = rupees; });
-    if (Number(c.balance_amount) > 0) row.getCell('balance').font = { bold: true, color: { argb: 'FFB3261E' } };
-  });
+  const last = addCustomerRows(sheet, list, (c) => ({
+    people: Number(c.people),
+    trip: `${c.trip_code ? `${c.trip_code} · ` : ''}${c.trip_name}`,
+    group: c.group_name || '',
+    pickup: c.pickup_name ? `${c.pickup_name}${c.pickup_address ? ` – ${c.pickup_address}` : ''}` : 'Self',
+    total: Number(c.amount),
+    paid: Number(c.amount_paid),
+    balance: Number(c.balance_amount),
+    status: Number(c.balance_amount) > 0 ? (Number(c.amount_paid) > 0 ? 'Advance' : 'Unpaid') : 'Paid',
+    booking: c.booking_ref,
+  }), 'trip');
 
   if (!list.length) {
     sheet.addRow({ name: 'No customers in this batch yet.' });
   } else {
-    const last = firstDataRow + list.length - 1;
     const total = sheet.addRow({
       name: 'Total',
       people: { formula: `SUM(D${firstDataRow}:D${last})`, result: sum('people') },

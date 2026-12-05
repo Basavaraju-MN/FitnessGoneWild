@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, useApi } from '../api';
 import { useAdmin } from '../context';
 import { date, label, money, today, whatsappLink } from '../format';
+import PartyTag from '../components/PartyTag';
 import DataTable from '../components/DataTable';
 import { Modal, PageHead, PasswordInput, Pill, Stats, useToast } from '../components/ui';
 import { exportTripExcel } from '../exportTripExcel';
@@ -338,6 +339,35 @@ function BookingModal({ bookingId, onClose, onChanged }) {
             <CollectButton booking={booking} onPaid={paid} small={false} />
           </div>
 
+          {booking.party && (
+            <>
+              <h3 className="lead-subhead">Party of {booking.party.people} people (booked together)</h3>
+              <ol className="lead-travellers">
+                {booking.party.bookings.map((b) => (
+                  <li key={b.id}>{Number(b.id) === Number(booking.id) ? <b>{b.customer_name}</b> : b.customer_name} · {b.people} {b.people === 1 ? 'person' : 'people'} · {b.booking_ref}</li>
+                ))}
+              </ol>
+            </>
+          )}
+
+          {/* Everyone on this booking: the customer + co-travellers the office added */}
+          {Number(booking.people) > 1 && (
+            <>
+              <h3 className="lead-subhead">Travellers ({1 + (booking.travellers || []).length} of {booking.people} named)</h3>
+              <ol className="lead-travellers">
+                <li><b>{booking.customer_name}</b> · {booking.customer_phone}</li>
+                {(booking.travellers || []).map((t) => (
+                  <li key={t.id}>
+                    {t.name}
+                    {t.phone ? ` · ${t.phone}` : ''}
+                    {t.age ? ` · ${t.age} yrs` : ''}
+                    {t.gender ? ` · ${t.gender}` : ''}
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+
           <h3 className="lead-subhead">Payments received</h3>
           {booking.payments.length === 0 ? (
             <p className="muted">
@@ -567,7 +597,7 @@ export function LeadTrips() {
             initialSort={{ key: 'pickup_name', dir: 'asc' }}
             onRowClick={(r) => setOpenBookingId(r.id)}
             columns={[
-              { key: 'customer_name', label: 'Customer', render: (r) => <b>{r.customer_name}</b> },
+              { key: 'customer_name', label: 'Customer', render: (r) => <><b>{r.customer_name}</b><PartyTag row={r} /></> },
               { key: 'customer_phone', label: 'Mobile', render: (r) => <span onClick={(e) => e.stopPropagation()}>{phoneLink(r.customer_phone)}</span>, csv: (r) => r.customer_phone },
               { key: 'customer_email', label: 'Email', render: (r) => r.customer_email || '—' },
               { key: 'people', label: 'People' },
@@ -665,7 +695,7 @@ export function LeadBatches() {
             initialSort={{ key: 'pickup_name', dir: 'asc' }}
             onRowClick={(r) => setOpenBookingId(r.id)}
             columns={[
-              { key: 'customer_name', label: 'Customer', render: (r) => <b>{r.customer_name}</b> },
+              { key: 'customer_name', label: 'Customer', render: (r) => <><b>{r.customer_name}</b><PartyTag row={r} /></> },
               { key: 'customer_phone', label: 'Mobile', render: (r) => <span onClick={(e) => e.stopPropagation()}>{phoneLink(r.customer_phone)}</span>, csv: (r) => r.customer_phone },
               { key: 'trip_name', label: 'Trip', render: (r) => `${r.trip_code ? `${r.trip_code} · ` : ''}${r.trip_name}` },
               { key: 'trip_group', label: 'Group', render: (r) => r.trip_group || '—' },
@@ -709,7 +739,7 @@ export function LeadCustomers() {
         initialSort={{ key: 'start_date', dir: 'asc' }}
         emptyText="No customers on your trips yet."
         columns={[
-          { key: 'customer_name', label: 'Customer', render: (r) => <b>{r.customer_name}</b> },
+          { key: 'customer_name', label: 'Customer', render: (r) => <><b>{r.customer_name}</b><PartyTag row={r} /></> },
           { key: 'customer_phone', label: 'Mobile', render: (r) => <span onClick={(e) => e.stopPropagation()}>{phoneLink(r.customer_phone)}</span>, csv: (r) => r.customer_phone },
           { key: 'customer_email', label: 'Email', render: (r) => r.customer_email || '—' },
           { key: 'trip_name', label: 'Trip', render: (r) => <span onClick={(e) => { e.stopPropagation(); openTrip(go, r.departure_id); }}><button className="link">{r.trip_name}</button></span>, csv: (r) => r.trip_name },
@@ -786,7 +816,7 @@ export function LeadBalances() {
         initialSort={{ key: 'start_date', dir: 'asc' }}
         emptyText="Nobody owes anything. 🎉"
         columns={[
-          { key: 'customer_name', label: 'Customer', render: (r) => <b>{r.customer_name}</b> },
+          { key: 'customer_name', label: 'Customer', render: (r) => <><b>{r.customer_name}</b><PartyTag row={r} /></> },
           { key: 'customer_phone', label: 'Mobile', render: (r) => <span onClick={(e) => e.stopPropagation()}>{phoneLink(r.customer_phone)}</span>, csv: (r) => r.customer_phone },
           { key: 'trip_name', label: 'Trip' },
           { key: 'start_date', label: 'Travel date', render: (r) => date(r.start_date) },

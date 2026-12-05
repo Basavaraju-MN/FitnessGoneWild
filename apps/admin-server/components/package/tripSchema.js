@@ -6,6 +6,7 @@
 //                         "Netravathi, Nethravathi" (shown on its page, for Google)
 //   advance_per_ticket    "Reserve your slot" amount per ticket (+GST);
 //                         empty = the usual ₹1,500, 0 = no reserving
+//   bookings.party_lead_id  combined bookings travelling together (party.js)
 // People columns of bookings were TINYINT (127 at most); custom packages can
 // have more, so they are widened to SMALLINT (up to 32,767)
 const { executeQuery } = require('../../db/connection');
@@ -14,6 +15,8 @@ const COLUMNS = [ // [table, column, how to add it]
   ['trips', 'featured_in_category', 'ALTER TABLE trips ADD COLUMN featured_in_category TINYINT(1) NOT NULL DEFAULT 0 AFTER is_featured'],
   ['trips', 'search_names', 'ALTER TABLE trips ADD COLUMN search_names VARCHAR(200) NULL AFTER name'],
   ['trips', 'advance_per_ticket', 'ALTER TABLE trips ADD COLUMN advance_per_ticket DECIMAL(10,2) NULL AFTER price_note'],
+  // Combined bookings: the party's lead booking (booking/party.js)
+  ['bookings', 'party_lead_id', 'ALTER TABLE bookings ADD COLUMN party_lead_id INT NULL, ADD KEY idx_bookings_party (party_lead_id)'],
 ];
 
 const WIDEN = [ // [table, column, how to widen it]
