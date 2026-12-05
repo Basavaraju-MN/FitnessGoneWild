@@ -1292,3 +1292,30 @@ button.avatar:hover { background: var(--cp-brand-blue-90); }
 .batch-detail-head h2 { margin: 0 0 8px; font-size: 20px; color: var(--heading); }
 .danger-text { color: var(--cp-error) !important; }
 .batch-guides { margin: 0 0 8px; font-size: 13.5px; }
+.travellers-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.travellers-head h3 { margin: 0; }
+.travellers-actions { white-space: nowrap; text-align: right; }
+.travellers-actions .btn + .btn { margin-left: 6px; }
+.lead-travellers { margin: 4px 0 14px; padding-left: 22px; line-height: 1.7; }
+.party-tag { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: rgba(99, 102, 241, 0.16); color: #a5b4fc; white-space: nowrap; }
+.party-current td { background: rgba(99, 102, 241, 0.08); }
+.linklike { background: none; border: 0; padding: 0; color: var(--accent, #6ea8fe); cursor: pointer; font: inherit; font-weight: 600; text-decoration: underline; }
+.commission-due { color: #f59e0b; }
+.commission-guide { margin-top: 16px; }
+.commission-guide .card { margin-top: 14px; }
+/* Bookings list: Sold by / Referred by the same width; commission badge on the same line */
+.ss.sold-by-select { width: 168px; min-width: 168px; max-width: 168px; }
+.ss.sold-by-select .ss-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.referred-by { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.commission-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; border: 1px solid transparent; font: inherit; font-size: 12px; font-weight: 700; line-height: 1.4; cursor: pointer; }
+.commission-badge.pending { background: rgba(245, 158, 11, .14); border-color: rgba(245, 158, 11, .35); color: #b45309; }
+.commission-badge.pending:hover { border-color: rgba(245, 158, 11, .8); }
+.commission-badge.paid { background: rgba(34, 197, 94, .14); border-color: rgba(34, 197, 94, .3); color: #15803d; cursor: default; }
+.commission-badge.cancelled { background: rgba(148, 163, 184, .14); border-color: rgba(148, 163, 184, .3); color: var(--muted, #64748b); text-decoration: line-through; }
+.commission-badge:disabled { opacity: 1; }
+:root[data-theme="dark"] .commission-badge.pending { color: #fbbf24; }
+:root[data-theme="dark"] .commission-badge.paid { color: #4ade80; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .commission-badge.pending { color: #fbbf24; }
+  :root:not([data-theme="light"]) .commission-badge.paid { color: #4ade80; }
+}

@@ -6,6 +6,7 @@ import { date, label, money, whatsappLink } from '../format';
 import DataTable from '../components/DataTable';
 import { FormModal, PageHead, Pill, Stats, useToast } from '../components/ui';
 import { BookingDetailModal, PaymentModal } from '../components/booking';
+import PartyTag from '../components/PartyTag';
 import { exportBatchExcel } from '../exportTripExcel';
 import TripExpenses from '../components/TripExpenses';
 
@@ -223,7 +224,7 @@ export default function Batches() {
             emptyText="No customers in these groups yet. Put customers in the groups in Trip Coordination."
             initialSort={{ key: 'pickup_name', dir: 'asc' }}
             columns={[
-              { key: 'customer_name', label: 'Customer', render: (r) => <b>{r.customer_name}</b> },
+              { key: 'customer_name', label: 'Customer', render: (r) => <><b>{r.customer_name}</b><PartyTag row={r} /></> },
               { key: 'customer_phone', label: 'Phone', render: (r) => <a className="link" href={whatsappLink(r.customer_phone)} target="_blank" rel="noreferrer">{r.customer_phone}</a>, csv: (r) => r.customer_phone },
               { key: 'trip_name', label: 'Trip', render: (r) => <>{r.trip_code ? <b>{r.trip_code}</b> : null} {r.trip_name}</>, csv: (r) => `${r.trip_code ? `${r.trip_code} ` : ''}${r.trip_name}` },
               { key: 'group_name', label: 'Group' },

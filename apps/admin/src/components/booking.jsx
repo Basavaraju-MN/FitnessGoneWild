@@ -39,6 +39,108 @@ const soldByField = (lookups, current) => {
   };
 };
 
+/* ---------- "Referred by": who brought the customer ----------
+ * A trek lead / guide or anyone of the team (admin, sales, operations).
+ * They get a commission on the booking (their usual rate, or an amount typed
+ * here), a guide sees it in the guide portal (My Referrals), and the office
+ * pays it from the Guide Commissions screen. Chosen right in the Bookings list.
+ * A commission already paid cannot be changed (undo the payout first).
+ */
+export const referralText = (b) => {
+  if (!b?.referred_by) return '';
+  const state = b.commission_payout_id ? `paid ${date(b.commission_paid_on)}` : b.status === 'cancelled' ? 'cancelled (no commission)' : 'pending';
+  return `${b.referred_name} (${b.referred_role}) · ${money(b.guide_commission || 0)} · ${state}`;
+};
+
+// The list shows name · role · rate; the closed dropdown only the name
+const referrerOptions = (lookups) => (lookups?.referrers || []).map((r) => ({
+  value: r.key,
+  short: r.name,
+  label: `${r.name} · ${r.role_label}${r.rate_text ? ` · ${r.rate_text}` : ''}`,
+}));
+
+export function ReferredBySelect({ booking, onSaved }) {
+  const toast = useToast();
+  const { lookups } = useAdmin();
+  const [saving, setSaving] = useState(false);
+  const [editingAmount, setEditingAmount] = useState(false);
+  const options = referrerOptions(lookups);
+  // Someone no longer in the list (deactivated): still shown
+  if (booking.referred_by && !options.some((o) => o.value === booking.referred_by)) {
+    options.push({ value: booking.referred_by, short: booking.referred_name || 'Someone', label: `${booking.referred_name || 'Someone'} (inactive)` });
+  }
+  const paid = Boolean(booking.commission_payout_id);
+
+  const save = async (body, done) => {
+    setSaving(true);
+    try {
+      await api(`/bookings/${booking.id}`, { method: 'PATCH', body });
+      toast(done);
+      onSaved?.();
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+  // A new person: their usual rate (the amount can be changed with ✎)
+  const change = (next) => {
+    const name = options.find((o) => o.value === next)?.short;
+    save({ referred_by: next || '', guide_commission: '' }, next ? `${booking.booking_ref}: referred by ${name}` : `${booking.booking_ref}: referral removed`);
+  };
+
+  return (
+    <div className="referred-by" onClick={(event) => event.stopPropagation()}>
+      <SearchSelect
+        className="sold-by-select"
+        value={booking.referred_by || ''}
+        disabled={saving || paid}
+        ariaLabel={`Referred by for ${booking.booking_ref}`}
+        onChange={change}
+        placeholder="No one"
+        options={options}
+      />
+      {/* Commission badge on the same line: amber = to pay (click to change), green = paid */}
+      {booking.referred_by && (() => {
+        const state = paid ? 'paid' : booking.status === 'cancelled' ? 'cancelled' : 'pending';
+        const title = paid
+          ? `Commission paid on ${date(booking.commission_paid_on)}`
+          : state === 'cancelled' ? 'Booking cancelled: no commission' : 'Commission to pay · click to change the amount';
+        return (
+          <button
+            type="button"
+            className={`commission-badge ${state}`}
+            title={title}
+            disabled={paid || saving}
+            onClick={() => setEditingAmount(true)}
+          >
+            {money(booking.guide_commission || 0)}
+            {paid && <span aria-hidden="true">✓</span>}
+          </button>
+        );
+      })()}
+      {editingAmount && (
+        <FormModal
+          title={`Commission · ${booking.booking_ref}`}
+          initial={{ guide_commission: booking.guide_commission ?? '' }}
+          fields={[{
+            name: 'guide_commission', label: `Commission for ${booking.referred_name} (₹)`, type: 'number', min: 0, step: '0.01', full: true,
+            placeholder: 'Empty = their usual rate',
+            hint: `${booking.people} people · booking total ${money(booking.amount)}`,
+          }]}
+          onClose={() => setEditingAmount(false)}
+          onSubmit={async (values) => {
+            await api(`/bookings/${booking.id}`, { method: 'PATCH', body: { referred_by: booking.referred_by, guide_commission: values.guide_commission ?? '' } });
+            toast('Commission saved');
+            setEditingAmount(false);
+            onSaved?.();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 /* ---------- "Sold by" dropdown in the bookings list ----------
  * Changes the booking's sales representative straight from the table
  * (e.g. a website booking, which has none). Saved as soon as it changes.
@@ -84,6 +186,193 @@ export function SoldBySelect({ booking, onSaved }) {
   );
 }
 
+/* ---------- Co-travellers of a booking ---------- */
+const GENDERS = [
+  { value: 'male', label: 'Male' },
+  { value: 'female', label: 'Female' },
+  { value: 'other', label: 'Other' },
+];
+const travellerFields = [
+  { name: 'name', label: 'Name', required: true, full: true },
+  { name: 'phone', label: 'Mobile (optional)', placeholder: '10 digits' },
+  { name: 'age', label: 'Age (optional)', type: 'number', min: 1, max: 120 },
+  { name: 'gender', label: 'Gender (optional)', type: 'select', placeholder: '—', options: GENDERS },
+];
+
+// The people on a booking: the customer who booked + the co-travellers the
+// office adds (a booking of N people has the customer + N − 1 co-travellers)
+function BookingTravellers({ booking, onChanged }) {
+  const toast = useToast();
+  const [form, setForm] = useState(null); // null | 'new' | traveller
+  const list = booking.travellers || [];
+  const max = Math.max(0, Number(booking.people) - 1);
+  const missing = Math.max(0, max - list.length);
+
+  const remove = async (t) => {
+    if (!window.confirm(`Remove ${t.name} from this booking?`)) return;
+    try {
+      await api(`/booking-travellers/${t.id}`, { method: 'DELETE' });
+      toast(`${t.name} removed`);
+      onChanged();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  };
+
+  return (
+    <div className="modal-section">
+      <div className="travellers-head">
+        <h3>Travellers ({1 + list.length} of {booking.people})</h3>
+        {missing > 0 && <button type="button" className="btn small" onClick={() => setForm('new')}>+ Add co-traveller</button>}
+      </div>
+      <table className="table">
+        <thead><tr><th>#</th><th>Name</th><th>Mobile</th><th>Age</th><th>Gender</th><th /></tr></thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td><b>{booking.customer_name}</b> <span className="muted">(booked)</span></td>
+            <td>{booking.customer_phone || '—'}</td>
+            <td>—</td><td>—</td><td />
+          </tr>
+          {list.map((t, i) => (
+            <tr key={t.id}>
+              <td>{i + 2}</td>
+              <td>{t.name}</td>
+              <td>{t.phone || '—'}</td>
+              <td>{t.age || '—'}</td>
+              <td>{t.gender ? label(t.gender) : '—'}</td>
+              <td className="travellers-actions">
+                <button type="button" className="btn alt small" onClick={() => setForm(t)}>Edit</button>
+                <button type="button" className="btn alt small" onClick={() => remove(t)}>Remove</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {missing > 0 && (
+        <p className="muted" style={{ marginBottom: 0 }}>
+          {missing} more {missing === 1 ? 'name' : 'names'} to add ({booking.people} people on this booking).
+        </p>
+      )}
+
+      {form && (
+        <FormModal
+          title={form === 'new' ? 'Add co-traveller' : `Edit ${form.name}`}
+          initial={form === 'new' ? {} : form}
+          fields={travellerFields}
+          submitLabel={form === 'new' ? 'Add' : 'Save'}
+          onClose={() => setForm(null)}
+          onSubmit={async (values) => {
+            if (form === 'new') {
+              await api(`/bookings/${booking.id}/travellers`, { method: 'POST', body: values });
+              toast(`${values.name} added`);
+            } else {
+              await api(`/booking-travellers/${form.id}`, { method: 'PATCH', body: values });
+              toast('Traveller updated');
+            }
+            setForm(null);
+            onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ---------- Combined bookings ("party") ---------- */
+// Bookings of the same trip date travelling together (customer A 3 people +
+// customer B 2 = a party of 5). Each keeps its own payments and invoice.
+function BookingParty({ booking, onChanged, onOpenBooking }) {
+  const toast = useToast();
+  const [choosing, setChoosing] = useState(null); // null | list of bookings to choose from
+  const p = booking.party;
+  const live = !['cancelled', 'transferred'].includes(booking.status);
+
+  const openChooser = async () => {
+    try {
+      const { data } = await api(`/bookings/${booking.id}/party-candidates`);
+      if (!data.length) return toast('No other bookings on this trip date to combine with', 'error');
+      setChoosing(data);
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  };
+  const leave = async () => {
+    if (!window.confirm(`Take ${booking.booking_ref} out of this party? Its payments and invoice stay as they are.`)) return;
+    try {
+      await api(`/bookings/${booking.id}/party`, { method: 'DELETE' });
+      toast('Removed from the party');
+      onChanged();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  };
+
+  if (!p && !live) return null;
+  return (
+    <div className="modal-section">
+      <div className="travellers-head">
+        <h3>{p ? `Party of ${p.people} people` : 'Party'}</h3>
+        <div>
+          {live && <button type="button" className="btn small" onClick={openChooser}>+ Combine with another booking</button>}
+          {p && <button type="button" className="btn alt small" style={{ marginLeft: 6 }} onClick={leave}>Remove from party</button>}
+        </div>
+      </div>
+      {p ? (
+        <table className="table">
+          <thead><tr><th>Booking</th><th>Customer</th><th>People</th><th>Balance</th><th>Status</th></tr></thead>
+          <tbody>
+            {p.bookings.map((b) => (
+              <tr key={b.id} className={Number(b.id) === Number(booking.id) ? 'party-current' : ''}>
+                <td>
+                  {Number(b.id) === Number(booking.id) || !onOpenBooking
+                    ? <b>{b.booking_ref}</b>
+                    : <button type="button" className="linklike" onClick={() => onOpenBooking(b.id)}>{b.booking_ref}</button>}
+                  {b.is_lead ? <span className="muted"> · lead</span> : null}
+                </td>
+                <td>{b.customer_name}</td>
+                <td>{b.people}</td>
+                <td>{money(b.balance_amount)}</td>
+                <td><Pill value={b.status} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted" style={{ margin: 0 }}>
+          Booked together with another customer on this trip date? Combine the bookings: they are shown as one party
+          in Trip Coordination, the Excel and the guide portal. Each keeps its own payments and invoice.
+        </p>
+      )}
+
+      {choosing && (
+        <FormModal
+          title={`Combine with ${booking.booking_ref}`}
+          submitLabel="Combine"
+          fields={[
+            {
+              name: 'booking_id', label: 'Booking on the same trip date', type: 'select', required: true, full: true,
+              placeholder: 'Choose a booking…',
+              options: choosing.map((b) => ({
+                value: b.id,
+                label: `${b.customer_name} · ${b.people} ${Number(b.people) === 1 ? 'person' : 'people'} · ${b.booking_ref}${b.party_lead_id ? ' (in another party: it moves with its party)' : ''}`,
+              })),
+              hint: 'Both bookings stay as they are (money, invoice); they are only shown together as one party.',
+            },
+          ]}
+          onClose={() => setChoosing(null)}
+          onSubmit={async (values) => {
+            await api(`/bookings/${booking.id}/party`, { method: 'POST', body: { booking_id: Number(values.booking_id) } });
+            toast('Bookings combined');
+            setChoosing(null);
+            onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 /* ---------- New booking (phone / WhatsApp / walk-in) ---------- */
 export function NewBookingModal({ departureId, onClose, onSaved }) {
   const toast = useToast();
@@ -107,6 +396,15 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
   const allOptions = lookups?.priceOptions || [];
   const optionsOf = (values) => allOptions.filter((o) => o.trip_id === departureOf(values)?.trip_id);
   const optionPeople = (values, option) => Math.max(0, Number(values[`ticket_${option.id}`]) || 0);
+  // People in the booking (with + without transport, or per price option)
+  const peopleOf = (values) => (optionsOf(values).length
+    ? optionsOf(values).reduce((sum, o) => sum + optionPeople(values, o), 0)
+    : (Number(values.with_transport_people) || 0) + (Number(values.without_transport_people) || 0));
+  // Trip amount without GST for the whole booking: a trek with price options
+  // takes the amount for all people; otherwise price per person × people
+  const baseOf = (values) => (optionsOf(values).length
+    ? Number(values.trip_amount) || 0
+    : Math.round((Number(values.price_per_person) || 0) * peopleOf(values) * 100) / 100);
 
   const gstPercent = Number(lookups?.gstPercent ?? GST_RATE * 100);
   const withGst = (base) => Math.round(Number(base || 0) * (1 + gstPercent / 100) * 100) / 100;
@@ -118,7 +416,7 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
   const couponOf = (values) => couponsOf(values).find((c) => c.code === values.coupon_code);
   const discountOf = (values) => {
     const coupon = couponOf(values);
-    const base = Number(values.trip_amount) || 0;
+    const base = baseOf(values);
     if (!coupon || base <= 0) return 0;
     // GST first: the coupon comes off the total with GST
     const gross = withGst(base);
@@ -127,7 +425,7 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
     return Math.round(Math.min(Math.max(0, off), gross) * 100) / 100;
   };
   // Trip amount + GST, minus the coupon
-  const totalOf = (values) => Math.round((withGst(values.trip_amount) - discountOf(values)) * 100) / 100;
+  const totalOf = (values) => Math.round((withGst(baseOf(values)) - discountOf(values)) * 100) / 100;
 
   // Trip price × people, without GST (GST is added on top)
   const suggested = (values) => {
@@ -198,12 +496,38 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
           hidden: (values) => departureOf(values)?.trip_id !== o.trip_id,
         })),
         {
+          // Usual case: the price of one person; the total is price × people
+          name: 'price_per_person',
+          label: 'Price per person (₹, without GST)',
+          type: 'number',
+          min: 0,
+          step: '0.01',
+          required: true,
+          hidden: (values) => optionsOf(values).length > 0,
+          hint: (values) => {
+            const trip = tripOf(values);
+            const listed = trip ? Number(trip.with_transport_price || trip.price) : 0;
+            const people = peopleOf(values);
+            const base = baseOf(values);
+            if (!(Number(values.price_per_person) > 0)) return listed ? `Trip price: ${money(listed)} per person` : 'Price of one person';
+            const off = discountOf(values);
+            return [
+              `${money(values.price_per_person)} × ${people} people = ${money(base)}`,
+              `+ GST ${gstPercent}% ${money(withGst(base) - base)}`,
+              off > 0 ? `− Coupon ${money(off)}` : '',
+              `= Total ${money(totalOf(values))}`,
+            ].filter(Boolean).join(' · ');
+          },
+        },
+        {
+          // A trek with price options: the amount for all its people
           name: 'trip_amount',
           label: 'Trip amount for all people (₹, without GST)',
           type: 'number',
           min: 0,
           step: '0.01',
           required: true,
+          hidden: (values) => optionsOf(values).length === 0,
           hint: (values) => {
             const base = Number(values.trip_amount) || 0;
             const off = discountOf(values);
@@ -211,13 +535,7 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
             if (base > 0) parts.push(`+ GST ${gstPercent}% ${money(withGst(base) - base)}`);
             if (base > 0 && off > 0) parts.push(`− Coupon ${money(off)}`);
             if (base > 0) parts.push(`= Total ${money(totalOf(values))}`);
-            if (suggested(values)) parts.push(`Trip price × people: ${money(suggested(values))}`);
-            // A per-person price typed here by mistake (e.g. 3420 for 333 people)
-            const people = (Number(values.with_transport_people) || 0) + (Number(values.without_transport_people) || 0)
-              + optionsOf(values).reduce((sum, o) => sum + optionPeople(values, o), 0);
-            if (base > 0 && people > 1 && suggested(values) > base * 2) {
-              parts.push(`⚠ This is the total for all ${people} people, not per person (${money(base)} × ${people} = ${money(base * people)})`);
-            }
+            if (suggested(values)) parts.push(`Ticket prices × people: ${money(suggested(values))}`);
             return parts.join(' · ');
           },
         },
@@ -253,7 +571,8 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
         const options = optionsOf(values);
         const body = options.length
           ? { ...values, ticket_options: options.map((o) => ({ id: o.id, people: optionPeople(values, o) })).filter((t) => t.people > 0) }
-          : values;
+          : { ...values, trip_amount: baseOf(values) }; // price per person × people
+        delete body.price_per_person;
         const { data } = await api('/bookings', { method: 'POST', body });
         toast('Booking created');
         onSaved?.(data.id);
@@ -559,6 +878,48 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
 
   if (!booking) return null;
 
+  // Edit: price per person (without GST); the total is price × people + GST − coupon.
+  // A booking without price options can also change transport (with ⇄ without):
+  // then there is a price per person for each, total = with × price + without × price.
+  const editPeople = Math.max(1, Number(booking.people) || 1);
+  const editTripAmount = (Number(booking.amount) + (Number(booking.discount_amount) || 0)) / (1 + Number(lookups?.gstPercent ?? 5) / 100);
+  const round2 = (n) => Math.round(n * 100) / 100;
+  const editPerPerson = round2(editTripAmount / editPeople);
+  const canChangeTransport = !booking.tickets?.length && booking.status !== 'transferred';
+  const editTrip = lookups?.trips?.find((t) => t.id === booking.trip_id);
+  const listWith = Number(editTrip?.with_transport_price || editTrip?.price) || 0;
+  const listWithout = Number(editTrip?.without_transport_price || editTrip?.price) || 0;
+  const bookedWith = Number(booking.with_transport_people) || 0;
+  const bookedWithout = Number(booking.without_transport_people) || 0;
+  // Starting prices: what this booking pays now (a mixed booking: the trip's
+  // prices scaled to its amount); a mode it does not have yet: the trip's price
+  const mixFactor = bookedWith && bookedWithout && (bookedWith * listWith + bookedWithout * listWithout) > 0
+    ? editTripAmount / (bookedWith * listWith + bookedWithout * listWithout) : 0;
+  const editStart = {
+    with_transport_people: bookedWith,
+    without_transport_people: bookedWithout,
+    price_with: mixFactor ? round2(listWith * mixFactor) : bookedWith ? editPerPerson : listWith,
+    price_without: mixFactor ? round2(listWithout * mixFactor) : bookedWithout ? editPerPerson : listWithout,
+  };
+  const editWith = (values) => Math.max(0, Number(values.with_transport_people) || 0);
+  const editWithout = (values) => Math.max(0, Number(values.without_transport_people) || 0);
+  const editBaseOf = (values) => (canChangeTransport
+    ? round2(editWith(values) * (Number(values.price_with) || 0) + editWithout(values) * (Number(values.price_without) || 0))
+    : round2((Number(values.price_per_person) || 0) * editPeople));
+  const editTotalLine = (values) => {
+    const g = Number(lookups?.gstPercent ?? 5);
+    const off = Number(booking.discount_amount) || 0;
+    const base = editBaseOf(values);
+    const total = round2(base * (1 + g / 100) - off);
+    const coupon = off > 0 ? ` − Coupon ${booking.coupon_code} ${money(off)}` : '';
+    return `${money(base)} + GST ${g}%${coupon} = Total ${money(total)} · Already paid: ${money(booking.amount_paid)}`;
+  };
+  // Price or transport changed: the amount is sent (otherwise left exactly as it is)
+  const editAmountChanged = (values) => (canChangeTransport
+    ? ['with_transport_people', 'without_transport_people', 'price_with', 'price_without']
+      .some((k) => String(values[k]) !== String(editStart[k]))
+    : String(values.price_per_person) !== String(editPerPerson));
+
   const rows = [
     ['Customer', booking.customer_name],
     ['Phone', booking.customer_phone],
@@ -571,6 +932,7 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
     ['Pickup', booking.pickup_name || '—'],
     ['Booked on', `${dateTime(booking.booked_at)}${booking.merchant_order_id ? ' · on the website' : ''}`],
     ['Sold by', booking.sold_by_name || 'Not assigned'],
+    ...(booking.referred_by ? [['Referred by', referralText(booking)]] : []),
     ['Trip amount (without GST)', money(Number(booking.amount) / (1 + Number(lookups?.gstPercent ?? 5) / 100))],
     [`GST (${Number(lookups?.gstPercent ?? 5)}%)`, money(Number(booking.amount) - Number(booking.amount) / (1 + Number(lookups?.gstPercent ?? 5) / 100))],
     ...(booking.coupon_code ? [['Coupon', `${booking.coupon_code} · −${money(booking.discount_amount)} (after GST)`]] : []),
@@ -639,6 +1001,9 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
           </div>
           {booking.notes && <p className="muted" style={{ marginBottom: 0 }}>📝 {booking.notes}</p>}
         </div>
+
+        <BookingTravellers booking={booking} onChanged={changed} />
+        <BookingParty booking={booking} onChanged={changed} />
 
         <div className="modal-section">
           <h3>Payments</h3>
@@ -801,26 +1166,49 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
       {editing && (
         <FormModal
           title={`Edit ${booking.booking_ref}`}
-          initial={{ ...booking, trip_amount: Math.round(((Number(booking.amount) + (Number(booking.discount_amount) || 0)) / (1 + Number(lookups?.gstPercent ?? 5) / 100)) * 100) / 100 }}
+          initial={{ ...booking, price_per_person: editPerPerson, ...editStart }}
           fields={[
+            // Transport: move people between with and without (same number of people)
+            ...(canChangeTransport ? [
+              {
+                name: 'with_transport_people', label: 'People with transport', type: 'number', min: 0, max: editPeople,
+                hint: (values) => {
+                  const sum = editWith(values) + editWithout(values);
+                  return sum !== editPeople
+                    ? `⚠ With + without must be ${editPeople} (now ${sum})`
+                    : `Booked: ${bookedWith} with, ${bookedWithout} without`;
+                },
+              },
+              { name: 'without_transport_people', label: 'People without transport', type: 'number', min: 0, max: editPeople },
+            ] : []),
             {
               name: 'pickup_point_id',
               label: 'Pickup point',
               type: 'select',
+              required: canChangeTransport,
+              // Nobody with transport: no pickup
+              hidden: (values) => canChangeTransport && editWith(values) === 0,
               options: (lookups?.pickupPoints || [])
                 .filter((p) => p.trip_id === booking.trip_id)
                 .map((p) => ({ value: p.id, label: p.name })),
             },
-            {
-              name: 'trip_amount', label: 'Trip amount (₹, without GST)', type: 'number', min: 0, step: '0.01',
-              hint: (values) => {
-                const g = Number(lookups?.gstPercent ?? 5);
-                const off = Number(booking.discount_amount) || 0;
-                const total = Math.round((Number(values.trip_amount || 0) * (1 + g / 100) - off) * 100) / 100;
-                const coupon = off > 0 ? ` − Coupon ${booking.coupon_code} ${money(off)}` : '';
-                return `+ GST ${g}%${coupon} = Total ${money(total)} · Already paid: ${money(booking.amount_paid)}`;
+            ...(canChangeTransport ? [
+              {
+                name: 'price_with', label: 'Price per person with transport (₹, without GST)', type: 'number', min: 0, step: '0.01',
+                hidden: (values) => editWith(values) === 0,
+                hint: (values) => (editWithout(values) === 0 ? editTotalLine(values) : `Trip price: ${money(listWith)}`),
               },
-            },
+              {
+                name: 'price_without', label: 'Price per person without transport (₹, without GST)', type: 'number', min: 0, step: '0.01',
+                hidden: (values) => editWithout(values) === 0,
+                hint: (values) => (editWith(values) === 0 ? editTotalLine(values) : `Trip price: ${money(listWithout)} · ${editTotalLine(values)}`),
+              },
+            ] : [
+              {
+                name: 'price_per_person', label: `Price per person (₹, without GST) · ${editPeople} people`, type: 'number', min: 0, step: '0.01',
+                hint: (values) => `× ${editPeople} people = ${editTotalLine(values)}`,
+              },
+            ]),
             soldByField(lookups, booking),
             { name: 'notes', label: 'Notes', type: 'textarea', full: true },
           ]}
@@ -829,8 +1217,10 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
             await api(`/bookings/${booking.id}`, {
               method: 'PATCH',
               body: {
-                pickup_point_id: values.pickup_point_id,
-                trip_amount: values.trip_amount,
+                pickup_point_id: canChangeTransport && editWith(values) === 0 ? '' : values.pickup_point_id,
+                ...(canChangeTransport ? { with_transport_people: editWith(values), without_transport_people: editWithout(values) } : {}),
+                // Only when the price or transport was changed (an unchanged rounded price would move the total by paise)
+                trip_amount: editAmountChanged(values) ? editBaseOf(values) : '',
                 notes: values.notes,
                 sold_by: values.sold_by ?? '',
               },

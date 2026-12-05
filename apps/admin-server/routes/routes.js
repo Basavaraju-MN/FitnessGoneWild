@@ -52,6 +52,8 @@ router.delete('/lead/expenses/:id', requireTrekLead, controller.deleteLeadExpens
 router.get('/lead/expenses/:id/receipt', requireTrekLead, controller.getLeadExpenseReceipt);
 // The guide's batches (Batch Creation): customers and the batch's expenses
 router.get('/lead/batches', requireTrekLead, controller.getLeadBatches);
+// The guide's own referred bookings and commission (My Referrals)
+router.get('/lead/referrals', requireTrekLead, controller.getLeadReferrals);
 router.get('/lead/batches/:id', requireTrekLead, controller.getLeadBatch);
 router.get('/lead/batches/:id/expenses', requireTrekLead, controller.getLeadBatchExpenses);
 router.post('/lead/batches/:id/expenses', requireTrekLead, controller.addLeadBatchExpense);
@@ -121,6 +123,22 @@ router.post('/bookings', can('bookings'), controller.createBooking);
 router.patch('/bookings/:id', can('bookings'), controller.updateBooking);
 // Change date: moves the booking (and its seats) to another date of the trip
 router.post('/bookings/:id/move', can('bookings'), controller.moveBooking);
+// Co-travellers: the names of the other people on a booking
+router.post('/bookings/:id/travellers', can('bookings'), controller.addBookingTraveller);
+router.patch('/booking-travellers/:id', can('bookings'), controller.updateBookingTraveller);
+router.delete('/booking-travellers/:id', can('bookings'), controller.removeBookingTraveller);
+// Combine bookings of one trip date into a party (each keeps its own money)
+router.get('/bookings/:id/party-candidates', can('bookings'), controller.getPartyCandidates);
+router.post('/bookings/:id/party', can('bookings'), controller.combineBookings);
+router.delete('/bookings/:id/party', can('bookings'), controller.leaveParty);
+
+// Guide Commissions: bookings guides / the team brought, their rate, payouts
+router.get('/commissions', can('commissions'), controller.getCommissions);
+// :key = g-<guide id> or u-<team member id>
+router.get('/commissions/people/:key', can('commissions'), controller.getPersonCommissions);
+router.put('/commissions/people/:key/rate', can('commissions'), controller.setCommissionRate);
+router.post('/commissions/people/:key/payouts', can('commissions'), controller.createCommissionPayout);
+router.delete('/commission-payouts/:id', can('commissions'), controller.deleteGuidePayout);
 // Deletes the booking and its payments everywhere: needs Bookings and Payments
 router.delete('/bookings/:id', can('bookings'), can('payments'), controller.deleteBooking);
 router.post('/bookings/:id/payments', can('bookings'), controller.addBookingPayment);

@@ -72,6 +72,8 @@ module.exports = {
     hero: ['admin'],
     about: ['admin'],
     b2b: ['admin'],
+    // Guide Commissions (paying guides for the bookings they brought)
+    commissions: ['admin'],
     users: ['admin'],
     settings: ['admin'],
   },

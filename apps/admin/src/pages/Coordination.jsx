@@ -6,6 +6,7 @@ import { date, label, money, today, whatsappLink } from '../format';
 import DataTable from '../components/DataTable';
 import { FormModal, Pill, useToast } from '../components/ui';
 import { BookingDetailModal, NewBookingModal, PaymentModal } from '../components/booking';
+import PartyTag, { partyText } from '../components/PartyTag';
 import { exportTripExcel, NO_GROUP_EXPORT } from '../exportTripExcel';
 import { RowMenu, useInvoiceActions } from '../components/invoiceActions';
 import SearchSelect from '../components/SearchSelect';
@@ -463,7 +464,7 @@ export default function Coordination() {
             emptyText={groupFilter ? 'No customers in this group.' : 'No customers attached to this trip yet.'}
             initialSort={{ key: 'pickup_name', dir: 'asc' }}
             columns={[
-              { key: 'customer_name', label: 'Customer', render: (r) => <><b>{r.customer_name}</b>{r.inbound_vendor ? <div><span className="b2b-tag">Inbound · {r.inbound_vendor}</span></div> : null}</>, csv: (r) => `${r.customer_name}${r.inbound_vendor ? ` (B2B from ${r.inbound_vendor})` : ''}` },
+              { key: 'customer_name', label: 'Customer', render: (r) => <><b>{r.customer_name}</b>{r.inbound_vendor ? <div><span className="b2b-tag">Inbound · {r.inbound_vendor}</span></div> : null}<PartyTag row={r} /></>, csv: (r) => `${r.customer_name}${r.inbound_vendor ? ` (B2B from ${r.inbound_vendor})` : ''}${r.party ? ` (${partyText(r)})` : ''}` },
               { key: 'customer_phone', label: 'Phone', render: (r) => <a className="link" href={whatsappLink(r.customer_phone)} target="_blank" rel="noreferrer">{r.customer_phone}</a>, csv: (r) => r.customer_phone },
               { key: 'booking_ref', label: 'Booking', render: (r) => <button className="link" onClick={() => setOpenBookingId(r.id)}>{r.booking_ref}</button>, csv: (r) => r.booking_ref },
               { key: 'people', label: 'People' },

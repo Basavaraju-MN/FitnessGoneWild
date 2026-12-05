@@ -372,6 +372,78 @@ exports.createBooking = async (req, res, next) => {
   }
 };
 
+// Co-travellers of a booking (the other people the customer booked for)
+const travellers = require('../components/booking/travellers');
+exports.addBookingTraveller = async (req, res, next) => {
+  try {
+    const data = await travellers.addTraveller(req.admin, idParam(req), req.body || {});
+    return res.status(200).json({ success: true, message: 'Traveller added', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.updateBookingTraveller = async (req, res, next) => {
+  try {
+    const data = await travellers.updateTraveller(req.admin, idParam(req), req.body || {});
+    return res.status(200).json({ success: true, message: 'Traveller updated', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.removeBookingTraveller = async (req, res, next) => {
+  try {
+    const data = await travellers.removeTraveller(req.admin, idParam(req));
+    return res.status(200).json({ success: true, message: 'Traveller removed', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// Combined bookings ("party"): bookings of one trip date travelling together
+const party = require('../components/booking/party');
+exports.getPartyCandidates = async (req, res, next) => {
+  try {
+    const data = await party.candidates(idParam(req));
+    return res.status(200).json({ success: true, message: 'Bookings fetched', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.combineBookings = async (req, res, next) => {
+  try {
+    const data = await party.combine(req.admin, idParam(req), Number(req.body?.booking_id));
+    return res.status(200).json({ success: true, message: 'Bookings combined', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.leaveParty = async (req, res, next) => {
+  try {
+    const data = await party.leave(req.admin, idParam(req));
+    return res.status(200).json({ success: true, message: 'Removed from the party', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// Guide commissions (bookings a guide brought, and paying them)
+const commission = require('../components/commission/commissionManager');
+const handle = (work, message) => async (req, res, next) => {
+  try {
+    const data = await work(req);
+    return res.status(200).json({ success: true, message, data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.getCommissions = handle(() => commission.summary(), 'Commissions fetched');
+// :key = 'g-7' (a guide) or 'u-3' (a team member)
+exports.getPersonCommissions = handle((req) => commission.personDetail(req.params.key), 'Commissions fetched');
+exports.setCommissionRate = handle((req) => commission.setRate(req.admin, req.params.key, req.body || {}), 'Commission rate saved');
+exports.createCommissionPayout = handle((req) => commission.createPayout(req.admin, req.params.key, req.body || {}), 'Payout saved');
+exports.deleteGuidePayout = handle((req) => commission.deletePayout(req.admin, idParam(req)), 'Payout undone');
+exports.getLeadReferrals = handle((req) => commission.myReferrals(req.admin), 'Referrals fetched');
+
 exports.deleteBooking = async (req, res, next) => {
   try {
     const data = await bookingManager.deleteBooking(req.admin, idParam(req), req.body || {});

@@ -177,7 +177,8 @@ export default function SearchSelect({
         onClick={() => setOpen((v) => !v)}
         onKeyDown={onButtonKey}
       >
-        <span className="ss-value">{current ? current.label : placeholder}</span>
+        {/* short: a shorter text for the closed dropdown (the list shows label) */}
+        <span className="ss-value">{current ? (current.short || current.label) : placeholder}</span>
         <svg viewBox="0 0 24 24" aria-hidden="true" className="ss-chevron"><path d="m6 9 6 6 6-6" /></svg>
       </button>
       {/* Lets the form's required check work like a normal dropdown */}

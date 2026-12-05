@@ -23,19 +23,25 @@ const {
   paymentStatusFor,
 } = require('../common/rules');
 
-const getBookings = ({ departureId, customerId }) => dbops.getBookings({ departureId, customerId });
+// Each booking with its "Referred by guide" and commission
+const getBookings = async ({ departureId, customerId }) =>
+  require('../commission/commissionManager').withReferrals(await dbops.getBookings({ departureId, customerId }));
 
 async function getBooking(id) {
   const booking = await dbops.getBookingById(id);
   if (!booking) throw notFound('Booking not found');
 
-  const [payments, refunds, tickets] = await Promise.all([
+  const [payments, refunds, tickets, travellers] = await Promise.all([
     dbops.getBookingPayments(booking.id),
     refundManager.getRefundsForBooking(booking),
     dbops.getBookingTicketOptions([booking.id]),
+    require('./travellers').listTravellers(booking.id).catch(() => []),
   ]);
+  const party = await require('./party').partyOf(booking.id);
+  const referral = (await require('../commission/commissionManager').referralsOf([booking.id]).catch(() => new Map())).get(Number(booking.id)) || { referred_by: null };
   // tickets: the price options booked ("2 × Chennai to Chennai"), if any
-  return { ...booking, payments, ...refunds, tickets: tickets.get(booking.id) || [] };
+  // travellers: the other people on the booking (co-travellers)
+  return { ...booking, payments, ...refunds, tickets: tickets.get(booking.id) || [], travellers, party, ...referral };
 }
 
 // Customers are added when they book; earlier leads with the same phone are linked
@@ -229,6 +235,15 @@ async function createBooking(admin, body) {
   // Save the invoice PDF straight away (ready to send from the ⋮ menu)
   await invoiceStore.ensureInvoice(bookingId, admin.id).catch((error) =>
     console.error('Invoice save failed:', error?.message || error));
+
+  // A guide who brought this customer: their commission (Guide Commissions)
+  if (body.referred_by || body.referred_guide_id) {
+    await require('../commission/commissionManager').setBookingReferral(admin, bookingId, {
+      referred_by: body.referred_by || undefined,
+      referred_guide_id: body.referred_by ? undefined : body.referred_guide_id,
+      guide_commission: body.guide_commission ?? '',
+    });
+  }
   return { id: bookingId };
 }
 
@@ -246,6 +261,34 @@ async function updateBooking(admin, id, body) {
   if (booking.status === 'transferred' && (data.status !== undefined && data.status !== 'transferred' || data.amount !== undefined || body.trip_amount !== undefined && body.trip_amount !== '')) {
     throw badRequest('This booking was transferred to a B2B vendor. Its status and amount cannot be changed.');
   }
+  // Transport changed later (e.g. with → without): the same number of people,
+  // moved between with and without transport (the office sets the new price)
+  let transportChanged = false;
+  if (body.with_transport_people !== undefined || body.without_transport_people !== undefined) {
+    const withT = Number(body.with_transport_people ?? booking.with_transport_people);
+    const withoutT = Number(body.without_transport_people ?? booking.without_transport_people);
+    if (!Number.isInteger(withT) || !Number.isInteger(withoutT) || withT < 0 || withoutT < 0) {
+      throw badRequest('People with / without transport: whole numbers');
+    }
+    if (withT !== Number(booking.with_transport_people) || withoutT !== Number(booking.without_transport_people)) {
+      if (booking.status === 'transferred') throw badRequest('This booking was transferred to a B2B vendor. Its transport cannot be changed.');
+      if ((await dbops.getBookingTicketOptions([booking.id])).get(booking.id)?.length) {
+        throw badRequest('This booking has price options (tickets): its transport cannot be changed here');
+      }
+      if (withT + withoutT !== Number(booking.people)) {
+        throw badRequest(`With + without transport must add up to ${booking.people} people`);
+      }
+      data.with_transport_people = withT;
+      data.without_transport_people = withoutT;
+      data.travel_mode = withT && withoutT ? 'mixed' : withT ? 'with_transport' : 'without_transport';
+      // Nobody with transport: no pickup; someone with transport: a pickup is needed
+      if (!withT) data.pickup_point_id = null;
+      else if (!(data.pickup_point_id || booking.pickup_point_id)) throw badRequest('Choose a pickup point for the people with transport');
+      transportChanged = true;
+    }
+  }
+  if (data.pickup_point_id === '') data.pickup_point_id = null;
+
   if (data.status === 'transferred' && booking.status !== 'transferred') {
     throw badRequest('Use “Transfer to vendor” in Trip Coordination to transfer a booking');
   }
@@ -266,13 +309,22 @@ async function updateBooking(admin, id, body) {
   if (data.amount !== undefined) {
     data.amount = toMoney(data.amount);
     if (data.amount < Number(booking.amount_paid)) {
-      throw badRequest('Total cannot be less than the amount already paid');
+      // e.g. paid in full with transport, then changed to without transport
+      throw badRequest(`The new total ₹${data.amount} is less than the ₹${Number(booking.amount_paid)} already paid. `
+        + 'Keep the total at least the amount paid, and give the difference back with Refund on this booking.');
     }
     data.balance_amount = toMoney(data.amount - Number(booking.amount_paid));
     data.payment_status = paymentStatusFor(data.amount, Number(booking.amount_paid));
   }
 
-  if (!Object.keys(data).length) throw badRequest('Nothing to update');
+  // "Referred by guide" / commission: saved after the booking (a percent
+  // commission is worked out from the new amount)
+  const referralSent = body.referred_by !== undefined || body.referred_guide_id !== undefined || body.guide_commission !== undefined;
+  if (!Object.keys(data).length && !referralSent) throw badRequest('Nothing to update');
+  if (!Object.keys(data).length) {
+    await require('../commission/commissionManager').setBookingReferral(admin, booking.id, body);
+    return { id: booking.id };
+  }
 
   await dbops.updateBooking(booking.id, data);
 
@@ -284,7 +336,20 @@ async function updateBooking(admin, id, body) {
     );
   }
 
-  await logActivity(admin, 'update', 'booking', booking.id, Object.keys(data).join(', '));
+  await logActivity(admin, 'update', 'booking', booking.id, transportChanged
+    ? `transport: ${booking.with_transport_people} with / ${booking.without_transport_people} without → ${data.with_transport_people} with / ${data.without_transport_people} without; ${Object.keys(data).join(', ')}`
+    : Object.keys(data).join(', '));
+
+  if (referralSent) await require('../commission/commissionManager').setBookingReferral(admin, booking.id, body);
+
+  // The invoice shows the transport and the pickup: a new version when either
+  // changed (amount changes get one anyway when the invoice is next opened)
+  const pickupChanged = data.pickup_point_id !== undefined
+    && String(data.pickup_point_id ?? '') !== String(booking.pickup_point_id ?? '');
+  if (transportChanged || pickupChanged) {
+    await invoiceStore.ensureInvoice(booking.id, admin.id, { force: true }).catch((error) =>
+      console.error('Invoice save failed:', error?.message || error));
+  }
   return { id: booking.id };
 }
 
@@ -306,6 +371,8 @@ async function deleteBooking(admin, id, { confirm } = {}) {
   }
 
   const details = await dbops.getBookingById(booking.id);
+  // Out of its party first (when it was the lead, the next one leads)
+  await require('./party').leave(admin, booking.id, { log: false }).catch(() => {});
   // Seats first: a cancelled booking already gave them back
   if (isActiveBooking(booking.status) && booking.departure_id) {
     await dbops.changeDepartureSeats(booking.departure_id, -Number(booking.people || 0));
@@ -435,8 +502,9 @@ async function moveBooking(admin, id, body = {}) {
     throw badRequest(`Only ${Math.max(0, seatsLeft)} seat${seatsLeft === 1 ? '' : 's'} left on ${showDate(to.start_date)} (this booking has ${people}). Tick "Move even if full" to move it anyway.`);
   }
 
-  // Its trip group belongs to the old date: the booking leaves it
+  // Its trip group and party belong to the old date: the booking leaves them
   await require('../trekLead/trekLeadSchema').ensureSchema();
+  await require('./party').leave(admin, booking.id, { log: false }).catch(() => {});
   await dbops.updateBooking(booking.id, {
     trip_group_id: null,
     departure_id: to.id,

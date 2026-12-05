@@ -4,7 +4,7 @@ import { useApi } from '../api';
 import { date, dateTime, label, money } from '../format';
 import DataTable from '../components/DataTable';
 import { PageHead, Pill, Stats } from '../components/ui';
-import { BookedVia, BookingDetailModal, NewBookingModal, PaymentModal, SoldBySelect, bookedViaText, isOnlineBooking } from '../components/booking';
+import { BookedVia, BookingDetailModal, NewBookingModal, PaymentModal, ReferredBySelect, SoldBySelect, bookedViaText, isOnlineBooking, referralText } from '../components/booking';
 import { RowMenu, useInvoiceActions } from '../components/invoiceActions';
 import { cameFromColumn } from '../components/CameFrom';
 
@@ -38,6 +38,14 @@ export const bookingColumns = (open, collect, invoice, onSoldBy) => [
     key: 'sold_by_name', label: 'Sold by',
     render: (r) => <SoldBySelect booking={r} onSaved={onSoldBy} />,
     csv: (r) => r.sold_by_name || '',
+  },
+  // Who brought the customer (trek lead or anyone of the team): chosen right
+  // here; their commission is paid from Guide Commissions
+  {
+    key: 'referred_name', label: 'Referred by',
+    render: (r) => <ReferredBySelect booking={r} onSaved={onSoldBy} />,
+    sortValue: (r) => r.referred_name || '~',
+    csv: (r) => referralText(r),
   },
   {
     key: 'actions', label: '', sortable: false, export: false,
