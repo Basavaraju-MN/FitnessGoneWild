@@ -131,6 +131,14 @@ exports.addLeadExpense = leadAction((req) => expenseManager.addExpense(req.admin
 exports.updateLeadExpense = leadAction((req) => expenseManager.updateExpense(req.admin, req.params.id, req.body || {}), 'Expense updated');
 exports.deleteLeadExpense = leadAction((req) => expenseManager.deleteExpense(req.admin, req.params.id), 'Expense deleted');
 exports.getLeadExpenseReceipt = (req, res, next) => expenseManager.myReceipt(req.admin, res, req.params.id).catch(next);
+// The guide's batches (Batch Creation)
+exports.getLeadBatches = leadAction((req) => trekLeadManager.myBatches(req.admin), 'Batches fetched');
+exports.getLeadBatch = leadAction((req) => trekLeadManager.myBatch(req.admin, req.params.id), 'Batch fetched');
+exports.getLeadBatchExpenses = leadAction((req) => expenseManager.batchExpensesOfGuide(req.admin, req.params.id), 'Expenses fetched');
+exports.addLeadBatchExpense = leadAction((req) => expenseManager.addBatchExpenseOfGuide(req.admin, req.params.id, req.body || {}), 'Expense added');
+// Office: a batch's expenses and money
+exports.getBatchExpenses = leadAction((req) => expenseManager.batchExpenses(req.params.id), 'Expenses fetched');
+exports.addBatchExpense = leadAction((req) => expenseManager.addOfficeBatchExpense(req.admin, req.params.id, req.body || {}), 'Expense added');
 
 // Trip expenses (office, Trip Coordination)
 exports.getDepartureExpenses = leadAction((req) => expenseManager.departureExpenses(req.params.id), 'Expenses fetched');
@@ -383,6 +391,84 @@ exports.updateBooking = async (req, res, next) => {
 };
 
 // Change date: the booking moves to another date of the same trip
+/* Trip groups (Trip Coordination): Saturday / Sunday, Bus 1 / Bus 2… */
+const tripGroups = require('../components/coordination/tripGroups');
+exports.createTripGroup = async (req, res, next) => {
+  try {
+    const data = await tripGroups.createGroup(req.admin, idParam(req), req.body || {});
+    return res.status(201).json({ success: true, message: 'Group added', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.updateTripGroup = async (req, res, next) => {
+  try {
+    const data = await tripGroups.updateGroup(req.admin, idParam(req), req.body || {});
+    return res.status(200).json({ success: true, message: 'Group saved', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.deleteTripGroup = async (req, res, next) => {
+  try {
+    const data = await tripGroups.deleteGroup(req.admin, idParam(req));
+    return res.status(200).json({ success: true, message: 'Group deleted', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/* Batch Creation: trip groups combined (e.g. one bus) */
+const batchManager = require('../components/batch/batchManager');
+exports.getBatches = async (req, res, next) => {
+  try {
+    const data = await batchManager.listBatches();
+    return res.status(200).json({ success: true, message: 'Batches fetched', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.getBatchableGroups = async (req, res, next) => {
+  try {
+    const data = await batchManager.batchableGroups(req.query.batch_id);
+    return res.status(200).json({ success: true, message: 'Groups fetched', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.getBatch = async (req, res, next) => {
+  try {
+    const data = await batchManager.getBatch(idParam(req));
+    return res.status(200).json({ success: true, message: 'Batch fetched', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.createBatch = async (req, res, next) => {
+  try {
+    const data = await batchManager.createBatch(req.admin, req.body || {});
+    return res.status(201).json({ success: true, message: 'Batch created', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.updateBatch = async (req, res, next) => {
+  try {
+    const data = await batchManager.updateBatch(req.admin, idParam(req), req.body || {});
+    return res.status(200).json({ success: true, message: 'Batch saved', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+exports.deleteBatch = async (req, res, next) => {
+  try {
+    const data = await batchManager.deleteBatch(req.admin, idParam(req));
+    return res.status(200).json({ success: true, message: 'Batch deleted', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 exports.moveBooking = async (req, res, next) => {
   try {
     const data = await bookingManager.moveBooking(req.admin, idParam(req), req.body || {});

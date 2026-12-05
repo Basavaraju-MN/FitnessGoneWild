@@ -24,8 +24,9 @@ async function requireAuth(req, res, next) {
 }
 
 // Allows the request only for roles that may open the module
+// module: one screen, or a list (any of them gives access)
 const requireModule = (module) => (req, res, next) => {
-  const roles = permissionManager.rolesFor(module);
+  const roles = [].concat(module).flatMap((m) => permissionManager.rolesFor(m));
   if (!roles.includes(req.admin?.role)) {
     return next(new HttpError(403, 'You do not have access to this section'));
   }

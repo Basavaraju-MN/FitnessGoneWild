@@ -18,22 +18,66 @@ const travelLabel = (r) => {
  * Trip coordination sheet: trip name and dates on top, then one row per
  * customer (name, mobile, people, pickup, paid, balance) and totals.
  * Cancelled bookings are left out. ExcelJS loads only when exporting.
+ *
+ * Trip groups (Saturday / Sunday, Bus 1 / Bus 2…):
+ *   groupId given   only that group (its name on top);
+ *                   NO_GROUP_EXPORT = the customers not in a group
+ *   trip has groups one sheet per group (+ "Not grouped" if any)
+ *   no groups       one sheet with the whole trip, as before
  */
-export async function exportTripExcel(departure) {
+export const NO_GROUP_EXPORT = 'none';
+
+export async function exportTripExcel(departure, { groupId } = {}) {
   const { default: ExcelJS } = await import('exceljs');
 
   const customers = (departure.customers || []).filter((c) => c.status !== 'cancelled');
-  const sum = (key) => customers.reduce((s, c) => s + Number(c[key] || 0), 0);
-  const dates = departure.end_date && departure.end_date !== departure.start_date
-    ? `${date(departure.start_date)} → ${date(departure.end_date)}`
-    : date(departure.start_date);
+  const groups = departure.groups || [];
+  const groupOf = (c) => groups.find((g) => Number(g.id) === Number(c.trip_group_id)) || null;
+  const ungrouped = customers.filter((c) => !groupOf(c));
+  const code = departure.trip_code || `Trip ${departure.id}`;
+
+  let sheets;
+  let suffix = '';
+  if (groupId === NO_GROUP_EXPORT) {
+    sheets = [{ title: 'Not grouped', group: null, list: ungrouped }];
+    suffix = '-Not-grouped';
+  } else if (groupId) {
+    const group = groups.find((g) => String(g.id) === String(groupId));
+    if (!group) throw new Error('That group is no longer on this trip');
+    sheets = [{ title: group.name, group, list: customers.filter((c) => groupOf(c) === group) }];
+    suffix = `-${group.name}`;
+  } else if (groups.length) {
+    sheets = [
+      ...groups.map((group) => ({ title: group.name, group, list: customers.filter((c) => groupOf(c) === group) })),
+      ...(ungrouped.length ? [{ title: 'Not grouped', group: null, list: ungrouped }] : []),
+    ];
+  } else {
+    sheets = [{ title: code, group: undefined, list: customers }];
+  }
 
   const book = new ExcelJS.Workbook();
   book.creator = 'The Fitness Gone Wild';
-  const code = departure.trip_code || `Trip ${departure.id}`;
-  const sheet = book.addWorksheet(code.replace(/[\\/?*[\]:]/g, '-').slice(0, 31), {
-    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
-  });
+  const used = new Set();
+  for (const sheet of sheets) {
+    // Excel sheet names: at most 31 characters, no \ / ? * [ ] :, unique
+    let name = String(sheet.title).replace(/[\\/?*[\]:]/g, '-').slice(0, 31) || 'Sheet';
+    for (let n = 2; used.has(name.toLowerCase()); n += 1) name = `${name.slice(0, 27)} (${n})`;
+    used.add(name.toLowerCase());
+    fillCustomerSheet(book.addWorksheet(name, {
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    }), departure, code, sheet);
+  }
+
+  await download(book, departure, code, suffix.replace(/[^A-Za-z0-9_-]+/g, '-'));
+}
+
+// One customer sheet: the whole trip (group undefined), one group, or the
+// customers without a group (group null)
+function fillCustomerSheet(sheet, departure, code, { group, list }) {
+  const sum = (key) => list.reduce((s, c) => s + Number(c[key] || 0), 0);
+  const dates = departure.end_date && departure.end_date !== departure.start_date
+    ? `${date(departure.start_date)} → ${date(departure.end_date)}`
+    : date(departure.start_date);
 
   sheet.columns = [
     { key: 'no', width: 6 },
@@ -50,20 +94,22 @@ export async function exportTripExcel(departure) {
   ];
   const lastCol = 'K';
 
-  /* ---------- Trip details on top ---------- */
+  /* ---------- Trip (and group) details on top ---------- */
   sheet.mergeCells(`A1:${lastCol}1`);
   const title = sheet.getCell('A1');
-  title.value = departure.trip_name;
+  title.value = group ? `${departure.trip_name} – ${group.name}` : group === null ? `${departure.trip_name} – Not grouped` : departure.trip_name;
   title.font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } };
   title.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND } };
   title.alignment = { vertical: 'middle' };
   sheet.getRow(1).height = 28;
 
+  const tripGuide = departure.guide_names || departure.guide_name;
   const details = [
     ['Departure date', dates],
     ['Trip code', departure.trip_code || 'Not given yet'],
-    ['Guide', departure.guide_name ? `${departure.guide_name}${departure.guide_phone ? ` · ${departure.guide_phone}` : ''}` : 'Not assigned'],
-    ['Customers', `${customers.length} bookings · ${sum('people')} people`],
+    ...(group ? [['Group', group.name]] : group === null ? [['Group', 'Not grouped']] : []),
+    ['Guide', tripGuide ? `${tripGuide}${!departure.guide_names && departure.guide_phone ? ` · ${departure.guide_phone}` : ''}` : 'Not assigned'],
+    ['Customers', `${list.length} booking${list.length === 1 ? '' : 's'} · ${sum('people')} ${sum('people') === 1 ? 'person' : 'people'}`],
   ];
   details.forEach(([label, value], i) => {
     const row = sheet.getRow(2 + i);
@@ -88,7 +134,7 @@ export async function exportTripExcel(departure) {
   headRow.height = 30;
   const firstDataRow = headRow.number + 1;
 
-  customers.forEach((c, i) => {
+  list.forEach((c, i) => {
     const row = sheet.addRow({
       no: i + 1,
       name: c.customer_name,
@@ -109,11 +155,11 @@ export async function exportTripExcel(departure) {
     if (Number(c.balance_amount) > 0) row.getCell('balance').font = { bold: true, color: { argb: 'FFB3261E' } };
   });
 
-  if (!customers.length) {
-    sheet.addRow({ name: 'No customers on this trip yet.' });
+  if (!list.length) {
+    sheet.addRow({ name: group === undefined ? 'No customers on this trip yet.' : 'No customers in this group yet.' });
   } else {
     // Totals (formulas, so they stay right if the sheet is edited)
-    const last = firstDataRow + customers.length - 1;
+    const last = firstDataRow + list.length - 1;
     const total = sheet.addRow({
       name: 'Total',
       people: { formula: `SUM(D${firstDataRow}:D${last})`, result: sum('people') },
@@ -131,8 +177,124 @@ export async function exportTripExcel(departure) {
 
   // Keep the trip details and column names visible while scrolling
   sheet.views = [{ state: 'frozen', ySplit: headRow.number }];
+}
 
-  await download(book, departure, code, '');
+/**
+ * Batch (Batch Creation): one sheet with every customer of the batch's
+ * groups (also of different trips), with their trip and group, and totals.
+ * Cancelled bookings are left out.
+ */
+export async function exportBatchExcel(batch) {
+  const { default: ExcelJS } = await import('exceljs');
+  const list = (batch.customers || []).filter((c) => c.status !== 'cancelled');
+  const sum = (key) => list.reduce((s, c) => s + Number(c[key] || 0), 0);
+  const dates = (g) => (g.end_date && g.end_date !== g.start_date ? `${date(g.start_date)} → ${date(g.end_date)}` : date(g.start_date));
+
+  const book = new ExcelJS.Workbook();
+  book.creator = 'The Fitness Gone Wild';
+  const sheet = book.addWorksheet(String(batch.name).replace(/[\\/?*[\]:]/g, '-').slice(0, 31) || 'Batch', {
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+  sheet.columns = [
+    { key: 'no', width: 6 },
+    { key: 'name', width: 24 },
+    { key: 'phone', width: 15 },
+    { key: 'people', width: 9 },
+    { key: 'trip', width: 30 },
+    { key: 'group', width: 14 },
+    { key: 'pickup', width: 26 },
+    { key: 'total', width: 13 },
+    { key: 'paid', width: 14 },
+    { key: 'balance', width: 16 },
+    { key: 'status', width: 11 },
+    { key: 'booking', width: 17 },
+  ];
+  const lastCol = 'L';
+
+  sheet.mergeCells(`A1:${lastCol}1`);
+  const title = sheet.getCell('A1');
+  title.value = `Batch: ${batch.name}`;
+  title.font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } };
+  title.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND } };
+  title.alignment = { vertical: 'middle' };
+  sheet.getRow(1).height = 28;
+
+  const details = [
+    ...(batch.groups || []).map((g) => [`${g.trip_code || 'Trip'} · ${g.name}`, `${g.trip_name} · ${dates(g)} · ${list.filter((c) => Number(c.trip_group_id) === Number(g.id)).reduce((s, c) => s + Number(c.people || 0), 0)} people`]),
+    ['Customers', `${list.length} booking${list.length === 1 ? '' : 's'} · ${sum('people')} ${sum('people') === 1 ? 'person' : 'people'}`],
+  ];
+  details.forEach(([text, value], i) => {
+    const row = sheet.getRow(2 + i);
+    row.getCell(1).value = text;
+    row.getCell(1).font = { bold: true };
+    sheet.mergeCells(`A${2 + i}:C${2 + i}`);
+    row.getCell(4).value = value;
+    sheet.mergeCells(`D${2 + i}:${lastCol}${2 + i}`);
+  });
+
+  const headRow = sheet.getRow(details.length + 3);
+  ['#', 'Customer name', 'Mobile number', 'People', 'Trip', 'Group', 'Pickup point', 'Total (₹)', 'Advance paid (₹)', 'Remaining balance (₹)', 'Payment', 'Booking ID']
+    .forEach((text, i) => {
+      const cell = headRow.getCell(i + 1);
+      cell.value = text;
+      cell.font = { bold: true };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEAD_FILL } };
+      cell.border = border;
+      cell.alignment = { vertical: 'middle', wrapText: true };
+    });
+  headRow.height = 30;
+  const firstDataRow = headRow.number + 1;
+
+  list.forEach((c, i) => {
+    const row = sheet.addRow({
+      no: i + 1,
+      name: c.customer_name,
+      phone: c.customer_phone,
+      people: Number(c.people),
+      trip: `${c.trip_code ? `${c.trip_code} · ` : ''}${c.trip_name}`,
+      group: c.group_name || '',
+      pickup: c.pickup_name ? `${c.pickup_name}${c.pickup_address ? ` – ${c.pickup_address}` : ''}` : 'Self',
+      total: Number(c.amount),
+      paid: Number(c.amount_paid),
+      balance: Number(c.balance_amount),
+      status: Number(c.balance_amount) > 0 ? (Number(c.amount_paid) > 0 ? 'Advance' : 'Unpaid') : 'Paid',
+      booking: c.booking_ref,
+    });
+    row.eachCell({ includeEmpty: true }, (cell) => { cell.border = border; });
+    row.getCell('phone').numFmt = '@';
+    ['total', 'paid', 'balance'].forEach((key) => { row.getCell(key).numFmt = rupees; });
+    if (Number(c.balance_amount) > 0) row.getCell('balance').font = { bold: true, color: { argb: 'FFB3261E' } };
+  });
+
+  if (!list.length) {
+    sheet.addRow({ name: 'No customers in this batch yet.' });
+  } else {
+    const last = firstDataRow + list.length - 1;
+    const total = sheet.addRow({
+      name: 'Total',
+      people: { formula: `SUM(D${firstDataRow}:D${last})`, result: sum('people') },
+      total: { formula: `SUM(H${firstDataRow}:H${last})`, result: sum('amount') },
+      paid: { formula: `SUM(I${firstDataRow}:I${last})`, result: sum('amount_paid') },
+      balance: { formula: `SUM(J${firstDataRow}:J${last})`, result: sum('balance_amount') },
+    });
+    total.font = { bold: true };
+    total.eachCell({ includeEmpty: true }, (cell) => {
+      cell.border = border;
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF4FC' } };
+    });
+    ['total', 'paid', 'balance'].forEach((key) => { total.getCell(key).numFmt = rupees; });
+  }
+  sheet.views = [{ state: 'frozen', ySplit: headRow.number }];
+
+  const buffer = await book.xlsx.writeBuffer();
+  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `Batch-${String(batch.name).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 // Saves the workbook as e.g. TC-0012-Netravati-Peak-Trek-2026-10-16<suffix>.xlsx

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BookOpen, CalendarDays, Handshake, LogOut, ChartColumn, History, Image as ImageIcon, Info, LayoutDashboard,
+  BookOpen, Bus, CalendarDays, Handshake, LogOut, ChartColumn, History, Image as ImageIcon, Info, LayoutDashboard,
   Map as MapIcon, MapPin, MessagesSquare, Mountain, Settings as SettingsIcon,
   ShieldCheck, Star, Ticket, TicketPercent, UserRound, Users as UsersIcon, UsersRound, Wallet,
 } from 'lucide-react';
@@ -23,6 +23,7 @@ import Brochures, { clearBrochureList } from './pages/Brochures';
 import Coupons from './pages/Coupons';
 import Bookings from './pages/Bookings';
 import Coordination from './pages/Coordination';
+import Batches from './pages/Batches';
 import Customers from './pages/Customers';
 import Enquiries from './pages/Enquiries';
 import Payments from './pages/Payments';
@@ -37,7 +38,7 @@ import Users from './pages/Users';
 import Settings from './pages/Settings';
 import Regions from './pages/Regions';
 import B2BVendors from './pages/B2BVendors';
-import { LeadBalances, LeadCustomers, LeadDashboard, LeadProfile, LeadTrips } from './pages/TrekLead';
+import { LeadBalances, LeadBatches, LeadCustomers, LeadDashboard, LeadProfile, LeadTrips } from './pages/TrekLead';
 
 // Sidebar sections, in menu order
 const GROUPS = [
@@ -54,6 +55,7 @@ const PAGES = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, component: Dashboard, group: 'Overview' },
   { id: 'packages', label: 'Treks & Trips', icon: Mountain, component: Packages, group: 'Trip Management' },
   { id: 'coordination', label: 'Trip Coordination', icon: CalendarDays, component: Coordination, group: 'Trip Management' },
+  { id: 'batches', label: 'Batch Creation', icon: Bus, component: Batches, group: 'Trip Management' },
   { id: 'pickup-points', label: 'Pickup Points', icon: MapPin, component: PickupPoints, group: 'Trip Management' },
   { id: 'regions', label: 'Regions & Cities', icon: MapIcon, component: Regions, group: 'Trip Management' },
   { id: 'guides', label: 'Guides', icon: UsersRound, component: Guides, group: 'Trip Management' },
@@ -78,6 +80,7 @@ const LEAD_GROUPS = ['My Work', 'Account'];
 const LEAD_PAGES = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, component: LeadDashboard, group: 'My Work' },
   { id: 'my-trips', label: 'My Assigned Trips', icon: CalendarDays, component: LeadTrips, group: 'My Work' },
+  { id: 'my-batches', label: 'My Batches', icon: Bus, component: LeadBatches, group: 'My Work' },
   { id: 'my-customers', label: 'Customers', icon: UsersIcon, component: LeadCustomers, group: 'My Work' },
   { id: 'balances', label: 'Payment Balances', icon: Wallet, component: LeadBalances, group: 'My Work' },
   { id: 'profile', label: 'Profile', icon: UserRound, component: LeadProfile, group: 'Account' },

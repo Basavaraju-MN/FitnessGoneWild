@@ -571,6 +571,8 @@ export function LeadTrips() {
               { key: 'customer_phone', label: 'Mobile', render: (r) => <span onClick={(e) => e.stopPropagation()}>{phoneLink(r.customer_phone)}</span>, csv: (r) => r.customer_phone },
               { key: 'customer_email', label: 'Email', render: (r) => r.customer_email || '—' },
               { key: 'people', label: 'People' },
+              // The office's split of the trip (Saturday / Sunday, Bus 1 / 2…)
+              { key: 'trip_group', label: 'Group', render: (r) => (r.trip_group ? <b>{r.trip_group}</b> : '—'), sortValue: (r) => r.trip_group || '~', csv: (r) => r.trip_group || '' },
               { key: 'booking_ref', label: 'Booking ID' },
               { key: 'booked_at', label: 'Booked on', render: (r) => date(r.booked_at) },
               { key: 'pickup_name', label: 'Pickup', render: (r) => r.pickup_name || 'Self' },
@@ -585,6 +587,101 @@ export function LeadTrips() {
       )}
 
       {selected && <TripExpenses key={selected.id} departureId={selected.id} mode="lead" />}
+
+      {openBookingId && <BookingModal bookingId={openBookingId} onClose={() => setOpenBookingId(null)} onChanged={refresh} />}
+    </>
+  );
+}
+
+/* ---------------- My batches (Batch Creation) ---------------- */
+
+// The batches the guide is on (several trip groups travelling together):
+// all their customers in one list, collect balances, and the batch's expenses
+export function LeadBatches() {
+  const toast = useToast();
+  const { data, loading, error, reload } = useApi('/lead/batches');
+  const [openId, setOpenId] = useState(null);
+  const [batch, setBatch] = useState(null);
+  const [openBookingId, setOpenBookingId] = useState(null);
+
+  const load = (id = openId) => {
+    if (!id) return setBatch(null);
+    return api(`/lead/batches/${id}`).then(({ data: one }) => setBatch(one)).catch((err) => toast(err.message, 'error'));
+  };
+  useEffect(() => {
+    load(openId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId]);
+  const refresh = () => { reload(); load(); };
+
+  const live = (batch?.customers || []).filter((c) => c.status !== 'cancelled');
+  const sum = (key) => live.reduce((s, c) => s + Number(c[key] || 0), 0);
+
+  return (
+    <>
+      <PageHead title="My Batches" subtitle="Groups of trips travelling together (e.g. one bus). Open a batch for all its customers and its expenses." />
+      <DataTable
+        title="Batches"
+        rows={data}
+        loading={loading}
+        error={error}
+        onRowClick={(r) => setOpenId(r.id)}
+        emptyText="You are not on any batch yet."
+        initialSort={{ key: 'start_date', dir: 'desc' }}
+        columns={[
+          { key: 'name', label: 'Batch', render: (r) => <b>{r.name}</b> },
+          { key: 'group_labels', label: 'Groups', sortable: false, render: (r) => (r.group_labels || []).join(', ') || '—', csv: (r) => (r.group_labels || []).join(', ') },
+          { key: 'start_date', label: 'Travel dates', render: (r) => (r.start_date ? dates(r) : '—') },
+          { key: 'people', label: 'People' },
+          { key: 'paid_amount', label: 'Collected', render: (r) => money(r.paid_amount) },
+          { key: 'pending_amount', label: 'Pending', render: (r) => <b>{money(r.pending_amount)}</b> },
+        ]}
+      />
+
+      {batch && (
+        <div className="card lead-trip">
+          <div className="cardhead">
+            <div>
+              <h2>{batch.name}</h2>
+              <p>
+                {batch.groups.map((g) => `${g.trip_code || g.trip_name} · ${g.name} · ${dates(g)}`).join('  |  ') || 'No groups yet'}
+                {batch.guide_names ? ` · Guides: ${batch.guide_names}` : ''}
+              </p>
+            </div>
+            <button type="button" className="btn alt" onClick={() => setOpenId(null)}>Close</button>
+          </div>
+          <Stats
+            items={[
+              ['People', sum('people'), `${live.length} bookings`],
+              ['Collected', money(sum('amount_paid')), 'so far'],
+              ['Pending', money(sum('balance_amount')), `${live.filter((c) => Number(c.balance_amount) > 0).length} to collect`],
+            ]}
+          />
+          <DataTable
+            searchPlaceholder="Search customers…"
+            rows={batch.customers}
+            exportName={`${String(batch.name).replace(/[^A-Za-z0-9_-]+/g, '-')}-customers.csv`}
+            emptyText="No customers in this batch yet."
+            initialSort={{ key: 'pickup_name', dir: 'asc' }}
+            onRowClick={(r) => setOpenBookingId(r.id)}
+            columns={[
+              { key: 'customer_name', label: 'Customer', render: (r) => <b>{r.customer_name}</b> },
+              { key: 'customer_phone', label: 'Mobile', render: (r) => <span onClick={(e) => e.stopPropagation()}>{phoneLink(r.customer_phone)}</span>, csv: (r) => r.customer_phone },
+              { key: 'trip_name', label: 'Trip', render: (r) => `${r.trip_code ? `${r.trip_code} · ` : ''}${r.trip_name}` },
+              { key: 'trip_group', label: 'Group', render: (r) => r.trip_group || '—' },
+              { key: 'people', label: 'People' },
+              { key: 'pickup_name', label: 'Pickup', render: (r) => r.pickup_name || 'Self' },
+              { key: 'amount_paid', label: 'Paid', render: (r) => money(r.amount_paid) },
+              { key: 'balance_amount', label: 'Balance', render: (r) => <b>{money(r.balance_amount)}</b> },
+              { key: 'payment_status', label: 'Payment', render: paymentPill, csv: (r) => (r.status === 'cancelled' ? 'cancelled' : r.payment_status) },
+              { key: 'collect', label: '', sortable: false, export: false, render: (r) => <CollectButton booking={r} onPaid={refresh} /> },
+            ]}
+          />
+        </div>
+      )}
+
+      {/* The batch's expenses: added by the guide, approved by the office */}
+      {batch && <TripExpenses key={`batch-${batch.id}`} batchId={batch.id} mode="lead" />}
 
       {openBookingId && <BookingModal bookingId={openBookingId} onClose={() => setOpenBookingId(null)} onChanged={refresh} />}
     </>
@@ -619,6 +716,7 @@ export function LeadCustomers() {
           { key: 'start_date', label: 'Travel date', render: (r) => date(r.start_date) },
           { key: 'booking_ref', label: 'Booking ID' },
           { key: 'people', label: 'People' },
+          { key: 'trip_group', label: 'Group', render: (r) => r.trip_group || '—', sortValue: (r) => r.trip_group || '~', csv: (r) => r.trip_group || '' },
           { key: 'pickup_name', label: 'Pickup', render: (r) => r.pickup_name || 'Self' },
           { key: 'balance_amount', label: 'Balance', render: (r) => money(r.balance_amount) },
           { key: 'payment_status', label: 'Payment', render: paymentPill, csv: (r) => (r.status === 'cancelled' ? 'cancelled' : r.payment_status) },

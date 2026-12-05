@@ -16,6 +16,7 @@ const SCREENS = [
   { module: 'dashboard', label: 'Dashboard', group: 'Overview' },
   { module: 'packages', label: 'Treks & Trips', group: 'Trip Management' },
   { module: 'coordination', label: 'Trip Coordination', group: 'Trip Management' },
+  { module: 'batches', label: 'Batch Creation', group: 'Trip Management' },
   { module: 'pickup-points', label: 'Pickup Points', group: 'Trip Management' },
   { module: 'regions', label: 'Regions & Cities', group: 'Trip Management' },
   { module: 'guides', label: 'Guides', group: 'Trip Management' },

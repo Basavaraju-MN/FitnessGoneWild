@@ -296,6 +296,7 @@ class Cmds {
     return first(await executeQuery(sql, [id]));
   }
 
+  // With each customer's trip group id (tables: trekLeadSchema.js)
   async getDepartureCustomers(id) {
     return executeQuery(sqlQueries.getDepartureCustomers, [id]);
   }

@@ -19,20 +19,82 @@ const { ensureSchema } = require('./trekLeadSchema');
 // Role of a guide's login account
 const ROLE = 'trek_lead';
 // Screens of the guide portal (ids of the admin app's pages)
-const LEAD_PAGES = ['dashboard', 'my-trips', 'my-customers', 'balances', 'profile'];
+const LEAD_PAGES = ['dashboard', 'my-trips', 'my-batches', 'my-customers', 'balances', 'profile'];
 
 const ACTIVE = "b.status IN ('confirmed','completed')";
+// Guides of each trip date: on the whole trip (departure_guides) or on one
+// of its trip groups (departure_group_guides, e.g. only the Sunday group)
+const ON_TRIP = `
+  SELECT dg.departure_id, dg.guide_id FROM departure_guides dg
+  UNION
+  SELECT tg.departure_id, tgg.guide_id FROM departure_groups tg
+  JOIN departure_group_guides tgg ON tgg.group_id = tg.id
+  UNION
+  SELECT tg.departure_id, bgd.guide_id FROM batch_guides bgd
+  JOIN batch_groups bg ON bg.batch_id = bgd.batch_id
+  JOIN departure_groups tg ON tg.id = bg.group_id`;
 // Trips of the logged-in guide: the trips their guide record is on
 // (the parameter is their login id). A guide switched off loses access.
 const MINE = `
-  SELECT dg.departure_id FROM departure_guides dg
-  JOIN guides g ON g.id = dg.guide_id
+  SELECT x.departure_id FROM (${ON_TRIP}) x
+  JOIN guides g ON g.id = x.guide_id
   WHERE g.admin_user_id = ? AND g.is_active = 1`;
 
 const SQL = {
   isAssigned: `
-    SELECT 1 FROM departure_guides dg JOIN guides g ON g.id = dg.guide_id
-    WHERE dg.departure_id = ? AND g.admin_user_id = ? AND g.is_active = 1`,
+    SELECT 1 FROM (${ON_TRIP}) x JOIN guides g ON g.id = x.guide_id
+    WHERE x.departure_id = ? AND g.admin_user_id = ? AND g.is_active = 1`,
+  // What the guide sees: whole trips (on the trip itself) and their groups
+  wholeTrips: `
+    SELECT dg.departure_id FROM departure_guides dg JOIN guides g ON g.id = dg.guide_id
+    WHERE g.admin_user_id = ? AND g.is_active = 1`,
+  // Groups of the batches the guide is on (Batch Creation)
+  myBatchGroups: `
+    SELECT bg.group_id AS id FROM batch_guides bgd
+    JOIN batch_groups bg ON bg.batch_id = bgd.batch_id
+    JOIN guides g ON g.id = bgd.guide_id
+    WHERE g.admin_user_id = ? AND g.is_active = 1`,
+  myBatchList: `
+    SELECT bt.id, bt.name,
+           (SELECT GROUP_CONCAT(gd.name ORDER BY gd.name SEPARATOR ', ') FROM batch_guides x
+              JOIN guides gd ON gd.id = x.guide_id WHERE x.batch_id = bt.id) AS guide_names,
+           GROUP_CONCAT(DISTINCT CONCAT(COALESCE(d.trip_code, t.name), ' · ', tg.name) ORDER BY d.start_date SEPARATOR '||') AS group_labels,
+           MIN(d.start_date) AS start_date, MAX(d.end_date) AS end_date
+    FROM batches bt
+    JOIN batch_guides bgd ON bgd.batch_id = bt.id
+    JOIN guides g ON g.id = bgd.guide_id AND g.admin_user_id = ? AND g.is_active = 1
+    LEFT JOIN batch_groups bg ON bg.batch_id = bt.id
+    LEFT JOIN departure_groups tg ON tg.id = bg.group_id
+    LEFT JOIN departures d ON d.id = tg.departure_id
+    LEFT JOIN trips t ON t.id = d.trip_id
+    GROUP BY bt.id
+    ORDER BY MIN(d.start_date) DESC, bt.id DESC`,
+  myBatch: `
+    SELECT bt.id, bt.name,
+           (SELECT GROUP_CONCAT(CONCAT(gd.name, IF(gd.phone IS NULL OR gd.phone = '', '', CONCAT(' · ', gd.phone))) ORDER BY gd.name SEPARATOR ', ')
+              FROM batch_guides x JOIN guides gd ON gd.id = x.guide_id WHERE x.batch_id = bt.id) AS guide_names
+    FROM batches bt
+    JOIN batch_guides bgd ON bgd.batch_id = bt.id
+    JOIN guides g ON g.id = bgd.guide_id AND g.admin_user_id = ? AND g.is_active = 1
+    WHERE bt.id = ?`,
+  batchGroupList: `
+    SELECT tg.id, tg.name, d.trip_code, d.start_date, d.end_date, t.name AS trip_name
+    FROM batch_groups bg
+    JOIN departure_groups tg ON tg.id = bg.group_id
+    JOIN departures d ON d.id = tg.departure_id
+    JOIN trips t ON t.id = d.trip_id
+    WHERE bg.batch_id = ?
+    ORDER BY d.start_date, t.name, tg.sort_order`,
+  myGroups: `
+    SELECT tg.id, tg.departure_id FROM departure_groups tg
+    JOIN departure_group_guides tgg ON tgg.group_id = tg.id
+    JOIN guides g ON g.id = tgg.guide_id
+    WHERE g.admin_user_id = ? AND g.is_active = 1`,
+  tripGroups: `
+    SELECT tg.id, tg.name, tg.vehicle, tg.notes,
+           (SELECT GROUP_CONCAT(CONCAT(g.name, IF(g.phone IS NULL OR g.phone = '', '', CONCAT(' · ', g.phone))) ORDER BY g.name SEPARATOR ', ')
+              FROM departure_group_guides tgg JOIN guides g ON g.id = tgg.guide_id WHERE tgg.group_id = tg.id) AS guide_names
+    FROM departure_groups tg WHERE tg.departure_id = ? ORDER BY tg.sort_order, tg.id`,
   pickups: `
     SELECT b.departure_id, GROUP_CONCAT(DISTINCT p.name ORDER BY p.sort_order, p.name SEPARATOR ', ') AS pickups
     FROM bookings b JOIN pickup_points p ON p.id = b.pickup_point_id
@@ -41,6 +103,7 @@ const SQL = {
   // One row per booking on the guide's trips (customer, trip, money)
   bookings: `
     SELECT b.id, b.booking_ref, b.departure_id, b.status, b.payment_status, b.people,
+           b.trip_group_id, tg.name AS trip_group, tg.vehicle AS trip_group_vehicle,
            b.with_transport_people, b.without_transport_people, b.travel_mode,
            b.amount, b.amount_paid, b.balance_amount, b.payment_type, b.booked_at,
            c.id AS customer_id, c.name AS customer_name, c.phone AS customer_phone, c.email AS customer_email,
@@ -50,7 +113,8 @@ const SQL = {
     JOIN customers c ON c.id = b.customer_id
     JOIN departures d ON d.id = b.departure_id
     JOIN trips t ON t.id = d.trip_id
-    LEFT JOIN pickup_points p ON p.id = b.pickup_point_id`,
+    LEFT JOIN pickup_points p ON p.id = b.pickup_point_id
+    LEFT JOIN departure_groups tg ON tg.id = b.trip_group_id`,
   payments: `
     SELECT id, amount, method, reference, paid_at
     FROM booking_payments WHERE booking_id = ? ORDER BY paid_at, id`,
@@ -76,6 +140,26 @@ const isDone = (d) => ['completed', 'cancelled'].includes(d.trip_status);
 
 /* ---------------- The guide's trips ---------------- */
 
+// Which customers the guide sees: every customer of a trip they are on, or
+// on a trip they only have a group on (e.g. Sunday), just that group's
+async function access(admin) {
+  const [whole, groups, batchGroups] = await Promise.all([
+    executeQuery(SQL.wholeTrips, [admin.id]),
+    executeQuery(SQL.myGroups, [admin.id]),
+    executeQuery(SQL.myBatchGroups, [admin.id]),
+  ]);
+  const wholeTrips = new Set(whole.map((r) => Number(r.departure_id)));
+  // Groups seen: the guide's own groups and the groups of their batches
+  const groupIds = new Set([...groups, ...batchGroups].map((r) => Number(r.id)));
+  return {
+    wholeTrips,
+    groupIds,
+    sees: (row) => wholeTrips.has(Number(row.departure_id)) || groupIds.has(Number(row.trip_group_id)),
+  };
+}
+
+const isActive = (b) => b.status === 'confirmed' || b.status === 'completed';
+
 async function myTrips(admin) {
   await ensureSchema();
   const sql = `${sqlQueries.departuresBase}
@@ -85,9 +169,25 @@ async function myTrips(admin) {
   const trips = await executeQuery(sql, [admin.id]);
   if (!trips.length) return [];
 
-  const pickups = await executeQuery(SQL.pickups, [trips.map((t) => t.id)]);
+  const [pickups, customers] = await Promise.all([
+    executeQuery(SQL.pickups, [trips.map((t) => t.id)]),
+    myCustomers(admin),
+  ]);
   const byTrip = new Map(pickups.map((p) => [p.departure_id, p.pickups]));
-  return trips.map((t) => ({ ...t, pickups: byTrip.get(t.id) || '' }));
+  // People and money of what this guide sees (only their group's, on a trip
+  // where they are only on a group)
+  const totals = new Map();
+  for (const b of customers.filter(isActive)) {
+    const t = totals.get(b.departure_id) || { people: 0, bookings: 0, total_amount: 0, paid_amount: 0, pending_amount: 0 };
+    t.people += Number(b.people || 0);
+    t.bookings += 1;
+    t.total_amount += Number(b.amount || 0);
+    t.paid_amount += Number(b.amount_paid || 0);
+    t.pending_amount += Number(b.balance_amount || 0);
+    totals.set(b.departure_id, t);
+  }
+  const none = { people: 0, bookings: 0, total_amount: 0, paid_amount: 0, pending_amount: 0 };
+  return trips.map((t) => ({ ...t, ...(totals.get(t.id) || none), pickups: byTrip.get(t.id) || '' }));
 }
 
 // The trip, only when this guide is on it (else "not found")
@@ -105,15 +205,84 @@ async function myTrip(admin, departureId) {
   const departure = await dbops.getDepartureById(id);
   if (!departure) throw notFound('Trip not found');
 
-  const customers = await executeQuery(`${SQL.bookings} WHERE b.departure_id = ? AND b.status <> 'transferred' ORDER BY b.status = 'cancelled', p.sort_order, c.name`, [id]);
+  const [rows, allGroups, can] = await Promise.all([
+    executeQuery(`${SQL.bookings} WHERE b.departure_id = ? AND b.status <> 'transferred' ORDER BY b.status = 'cancelled', p.sort_order, c.name`, [id]),
+    executeQuery(SQL.tripGroups, [id]),
+    access(admin),
+  ]);
+  const customers = rows.filter(can.sees);
   const tickets = await dbops.getBookingTicketOptions(customers.map((c) => c.id));
-  return { ...departure, customers: customers.map((c) => ({ ...c, tickets: tickets.get(c.id) || [] })) };
+  // my_groups: the groups this guide is on (their vehicle, the other guides);
+  // empty = they are on the whole trip
+  const myGroups = allGroups.filter((g) => can.groupIds.has(Number(g.id)));
+  const wholeTrip = can.wholeTrips.has(id);
+  const sum = (key) => customers.filter(isActive).reduce((s, c) => s + Number(c[key] || 0), 0);
+  return {
+    ...departure,
+    // Totals of what this guide sees
+    people: sum('people'),
+    bookings: customers.filter(isActive).length,
+    total_amount: sum('amount'),
+    paid_amount: sum('amount_paid'),
+    pending_amount: sum('balance_amount'),
+    groups: wholeTrip ? allGroups : myGroups,
+    my_groups: wholeTrip ? [] : myGroups,
+    customers: customers.map((c) => ({ ...c, tickets: tickets.get(c.id) || [] })),
+  };
+}
+
+/* ---------------- The guide's batches (Batch Creation) ---------------- */
+
+async function myBatches(admin) {
+  await ensureSchema();
+  const [batches, customers] = await Promise.all([
+    executeQuery(SQL.myBatchList, [admin.id]),
+    myCustomers(admin),
+  ]);
+  if (!batches.length) return [];
+  // Totals per batch from the customers the guide sees
+  const groupsOf = new Map();
+  for (const b of batches) {
+    const ids = (await executeQuery('SELECT group_id FROM batch_groups WHERE batch_id = ?', [b.id])).map((r) => Number(r.group_id));
+    groupsOf.set(b.id, new Set(ids));
+  }
+  return batches.map((b) => {
+    const list = customers.filter((c) => groupsOf.get(b.id).has(Number(c.trip_group_id)) && isActive(c));
+    const sum = (key) => list.reduce((s, c) => s + Number(c[key] || 0), 0);
+    return {
+      ...b,
+      group_labels: b.group_labels ? b.group_labels.split('||') : [],
+      people: sum('people'),
+      bookings: list.length,
+      paid_amount: sum('amount_paid'),
+      pending_amount: sum('balance_amount'),
+    };
+  });
+}
+
+// One batch of the guide: its groups and all their customers
+async function myBatch(admin, batchId) {
+  await ensureSchema();
+  const id = Number(batchId);
+  const [batch] = await executeQuery(SQL.myBatch, [admin.id, Number.isInteger(id) ? id : 0]);
+  if (!batch) throw notFound('Batch not found');
+  const groups = await executeQuery(SQL.batchGroupList, [batch.id]);
+  const ids = groups.map((g) => g.id);
+  const customers = ids.length
+    ? await executeQuery(`${SQL.bookings} WHERE b.trip_group_id IN (?) AND b.status <> 'transferred' ORDER BY b.status = 'cancelled', p.sort_order, c.name`, [ids])
+    : [];
+  const tickets = await dbops.getBookingTicketOptions(customers.map((c) => c.id));
+  return { ...batch, groups, customers: customers.map((c) => ({ ...c, tickets: tickets.get(c.id) || [] })) };
 }
 
 // Every booking on the guide's trips (Customers and Payment balances screens)
 async function myCustomers(admin) {
   await ensureSchema();
-  return executeQuery(`${SQL.bookings} WHERE b.departure_id IN (${MINE}) AND b.status <> 'transferred' ORDER BY d.start_date DESC, c.name`, [admin.id]);
+  const [rows, can] = await Promise.all([
+    executeQuery(`${SQL.bookings} WHERE b.departure_id IN (${MINE}) AND b.status <> 'transferred' ORDER BY d.start_date DESC, c.name`, [admin.id]),
+    access(admin),
+  ]);
+  return rows.filter(can.sees);
 }
 
 // One booking with its payments, only on the guide's own trips
@@ -122,7 +291,7 @@ async function myBooking(admin, bookingId) {
   const id = Number(bookingId);
   if (!Number.isInteger(id) || id < 1) throw notFound('Booking not found');
   const [booking] = await executeQuery(`${SQL.bookings} WHERE b.id = ? AND b.status <> 'transferred' AND b.departure_id IN (${MINE})`, [id, admin.id]);
-  if (!booking) throw notFound('Booking not found');
+  if (!booking || !(await access(admin)).sees(booking)) throw notFound('Booking not found');
 
   const [payments, tickets] = await Promise.all([
     executeQuery(SQL.payments, [id]),
@@ -133,9 +302,10 @@ async function myBooking(admin, bookingId) {
 
 /* ---------------- Collect a balance through PhonePe ---------------- */
 
+// Only bookings this guide sees (on a group-only trip: their group's)
 const assertMyBooking = async (admin, bookingId) => {
-  const rows = await executeQuery(`SELECT b.id FROM bookings b WHERE b.id = ? AND b.status <> 'transferred' AND b.departure_id IN (${MINE})`, [bookingId, admin.id]);
-  if (!rows.length) throw notFound('Booking not found');
+  const rows = await executeQuery(`SELECT b.id, b.departure_id, b.trip_group_id FROM bookings b WHERE b.id = ? AND b.status <> 'transferred' AND b.departure_id IN (${MINE})`, [bookingId, admin.id]);
+  if (!rows.length || !(await access(admin)).sees(rows[0])) throw notFound('Booking not found');
 };
 
 const toAmount = (value) => Math.round(Number(value) * 100) / 100;
@@ -388,6 +558,8 @@ async function syncGuideLogin(guideId) {
 module.exports = {
   ROLE,
   LEAD_PAGES,
+  myBatches,
+  myBatch,
   isLead,
   ensureSchema,
   myTrips,

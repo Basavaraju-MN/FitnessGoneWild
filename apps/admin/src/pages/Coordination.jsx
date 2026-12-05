@@ -6,10 +6,13 @@ import { date, label, money, today, whatsappLink } from '../format';
 import DataTable from '../components/DataTable';
 import { FormModal, Pill, useToast } from '../components/ui';
 import { BookingDetailModal, NewBookingModal, PaymentModal } from '../components/booking';
-import { exportTripExcel } from '../exportTripExcel';
+import { exportTripExcel, NO_GROUP_EXPORT } from '../exportTripExcel';
 import { RowMenu, useInvoiceActions } from '../components/invoiceActions';
 import SearchSelect from '../components/SearchSelect';
 import TripExpenses from '../components/TripExpenses';
+
+// Trip expenses and profit section: hidden for now (set to true to show it again)
+const SHOW_TRIP_EXPENSES = false;
 import { InboundModal, TransferModal } from '../components/B2B';
 
 const TRIP_STATUS = ['upcoming', 'ongoing', 'completed', 'cancelled'].map((v) => ({ value: v, label: label(v) }));
@@ -39,19 +42,58 @@ const departureFields = (lookups, isNew) => [
   ...(isNew
     ? [{ name: 'departure_type', label: 'Type', type: 'select', options: [{ value: 'scheduled', label: 'Scheduled (public)' }, { value: 'custom', label: 'Custom / private group' }] }]
     : []),
-  {
-    // One or more guides; a guide with a login (Guides screen) sees this trip
-    name: 'guide_ids', label: 'Guides / Trek Leads', type: 'multiselect', full: true,
-    placeholder: 'Choose a guide…', addPlaceholder: 'Add another guide…',
-    options: (lookups?.guides || []).map((g) => ({ value: g.id, label: `${g.name}${Number(g.has_login) ? ' 🔑' : ''}` })),
-    hint: (lookups?.guides || []).length
-      ? 'Choose one or more from the list. 🔑 = has a login and will see this trip, its customers and balances (read-only).'
-      : 'No guides yet. Add them on the Guides screen.',
-  },
+  // Guides are no longer chosen here (trips are split into groups); guides
+  // already on a trip keep it, as saving leaves them unchanged
   { name: 'seats_total', label: 'Seats', type: 'number', min: 1, step: '1', hint: 'Shown as sold out by itself when this many people have booked' },
   { name: 'status', label: 'Booking on the website', type: 'select', options: BOOKING_STATUS, hint: 'Scheduled (public) dates only: Sold out shows the date as sold out' },
   { name: 'trip_status', label: 'Trip status', type: 'select', options: TRIP_STATUS },
   { name: 'notes', label: 'Notes', type: 'textarea', full: true, placeholder: 'Pickup plan, stay, special instructions…' },
+];
+
+/**
+ * Trip groups: the office's own split of ONE trip date (same trip code),
+ * e.g. Saturday / Sunday or Bus 1 / Bus 2: just a name. Customers never see
+ * them; the trip's guides see every group.
+ */
+const NO_GROUP = '__none__';
+const groupLabel = (g) => g?.name || '';
+
+// The group of one customer (booking): one of the trip's groups, or none
+function GroupSelect({ booking, groups, onSaved }) {
+  const toast = useToast();
+  const [saving, setSaving] = useState(false);
+  if (!groups.length) return <span className="muted">—</span>;
+  const save = async (value) => {
+    setSaving(true);
+    try {
+      await api(`/bookings/${booking.id}`, { method: 'PATCH', body: { trip_group_id: value || null } });
+      const group = groups.find((g) => String(g.id) === String(value));
+      toast(group ? `${booking.customer_name} → ${group.name}` : `${booking.customer_name}: no group`);
+      onSaved();
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <select
+      className="inline-select trip-group-select"
+      value={booking.trip_group_id || ''}
+      disabled={saving}
+      onClick={(event) => event.stopPropagation()}
+      onChange={(event) => save(event.target.value)}
+      aria-label={`Group of ${booking.customer_name}`}
+    >
+      <option value="">— No group</option>
+      {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+    </select>
+  );
+}
+
+// Add / rename a group: just its name
+const GROUP_FIELDS = [
+  { name: 'name', label: 'Group name', required: true, full: true, placeholder: 'Saturday', hint: 'e.g. Saturday, Sunday, Bus 1, Day 1 – Rafting' },
 ];
 
 export default function Coordination() {
@@ -64,6 +106,9 @@ export default function Coordination() {
 
   const [selectedId, setSelectedId] = useState(null);
   const [selected, setSelected] = useState(null);
+  // Trip groups: show one group's customers ('' = all, NO_GROUP = not in a group)
+  const [groupFilter, setGroupFilter] = useState('');
+  const [groupForm, setGroupForm] = useState(null); // 'new' | a group being edited
   const [form, setForm] = useState(null); // null | 'new' | departure
   const [addingBooking, setAddingBooking] = useState(false);
   const [openBookingId, setOpenBookingId] = useState(null);
@@ -110,6 +155,7 @@ export default function Coordination() {
   // Clicking a trip shows its customers below and scrolls there
   const detailsRef = useRef(null);
   const showTrip = (id) => {
+    setGroupFilter('');
     setSelectedId(id);
     setTimeout(() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
   };
@@ -314,6 +360,83 @@ export default function Coordination() {
           })()}
           {selected.notes && <div className="coord-notes"><span>Notes</span> {selected.notes}</div>}
 
+          {/* Trip groups: Saturday / Sunday, Bus 1 / Bus 2… with their own
+              a click on a group shows only its customers */}
+          {(() => {
+            const groups = selected.groups || [];
+            const active = (selected.customers || []).filter((c) => c.status !== 'cancelled');
+            const people = (list) => list.reduce((s, c) => s + Number(c.people || 0), 0);
+            const ungrouped = active.filter((c) => !c.trip_group_id);
+            const pick = (value) => setGroupFilter((now) => (now === value ? '' : value));
+            const removeGroup = async (group) => {
+              if (!window.confirm(`Delete the group ${group.name}? Its customers stay on the trip without a group.`)) return;
+              try {
+                await api(`/trip-groups/${group.id}`, { method: 'DELETE' });
+                toast(`Group ${group.name} deleted`);
+                if (groupFilter === String(group.id)) setGroupFilter('');
+                refresh();
+              } catch (error) {
+                toast(error.message, 'error');
+              }
+            };
+            return (
+              <div className="trip-groups-panel">
+                <div className="trip-groups-head">
+                  <div>
+                    <b>Trip groups</b>
+                    <small>Split this trip's customers (e.g. Saturday / Sunday, Bus 1 / Bus 2). Customers do not see this.</small>
+                  </div>
+                  <button type="button" className="btn alt small" onClick={() => setGroupForm('new')}>＋ Add group</button>
+                </div>
+                {groups.length > 0 && (
+                  <div className="trip-group-cards">
+                    {groups.map((g) => {
+                      const list = active.filter((c) => Number(c.trip_group_id) === Number(g.id));
+                      return (
+                        <div
+                          key={g.id}
+                          role="button"
+                          tabIndex={0}
+                          className={`trip-group-card ${groupFilter === String(g.id) ? 'active' : ''}`}
+                          onClick={() => pick(String(g.id))}
+                          onKeyDown={(e) => e.key === 'Enter' && pick(String(g.id))}
+                          title="Show only this group's customers"
+                        >
+                          <div className="trip-group-top">
+                            <b>{g.name}</b>
+                            <span className="trip-group-count">{people(list)} people · {list.length} booking{list.length === 1 ? '' : 's'}</span>
+                          </div>
+                          <div className="trip-group-actions" onClick={(e) => e.stopPropagation()}>
+                            <button type="button" className="link" onClick={() => setGroupForm(g)}>Rename</button>
+                            <button type="button" className="link danger-link" onClick={() => removeGroup(g)}>Delete</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {ungrouped.length > 0 && (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        className={`trip-group-card ungrouped ${groupFilter === NO_GROUP ? 'active' : ''}`}
+                        onClick={() => pick(NO_GROUP)}
+                        onKeyDown={(e) => e.key === 'Enter' && pick(NO_GROUP)}
+                      >
+                        <div className="trip-group-top">
+                          <b>Not grouped</b>
+                          <span className="trip-group-count">{people(ungrouped)} people · {ungrouped.length} booking{ungrouped.length === 1 ? '' : 's'}</span>
+                        </div>
+                        <div className="trip-group-line muted">Put them in a group with the Group column below</div>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {groupFilter && (
+                  <button type="button" className="link trip-groups-all" onClick={() => setGroupFilter('')}>Show all customers</button>
+                )}
+              </div>
+            );
+          })()}
+
           <DataTable
             title="Customer Coordination"
             searchPlaceholder="Search customers…"
@@ -322,19 +445,34 @@ export default function Coordination() {
                 type="button"
                 className="btn alt"
                 disabled={!selected.customers?.length}
-                onClick={() => exportTripExcel(selected).catch((error) => toast(`Export failed: ${error.message}`, 'error'))}
+                // A group card open: that group only; else every group on its
+                // own sheet (or the whole trip when it has no groups)
+                onClick={() => exportTripExcel(selected, { groupId: groupFilter === NO_GROUP ? NO_GROUP_EXPORT : groupFilter })
+                  .catch((error) => toast(`Export failed: ${error.message}`, 'error'))}
+                title={groupFilter ? 'Export the customers of the group that is open' : (selected.groups || []).length ? 'Export every group on its own sheet' : 'Export the trip\'s customers'}
               >
-                Export Excel
+                {(() => {
+                  if (groupFilter === NO_GROUP) return 'Export Excel · Not grouped';
+                  const open = (selected.groups || []).find((g) => String(g.id) === groupFilter);
+                  if (open) return `Export Excel · ${open.name}`;
+                  return (selected.groups || []).length ? 'Export Excel · all groups' : 'Export Excel';
+                })()}
               </button>
             }
-            rows={selected.customers}
-            emptyText="No customers attached to this trip yet."
+            rows={(selected.customers || []).filter((c) => !groupFilter || (groupFilter === NO_GROUP ? !c.trip_group_id : String(c.trip_group_id) === groupFilter))}
+            emptyText={groupFilter ? 'No customers in this group.' : 'No customers attached to this trip yet.'}
             initialSort={{ key: 'pickup_name', dir: 'asc' }}
             columns={[
               { key: 'customer_name', label: 'Customer', render: (r) => <><b>{r.customer_name}</b>{r.inbound_vendor ? <div><span className="b2b-tag">Inbound · {r.inbound_vendor}</span></div> : null}</>, csv: (r) => `${r.customer_name}${r.inbound_vendor ? ` (B2B from ${r.inbound_vendor})` : ''}` },
               { key: 'customer_phone', label: 'Phone', render: (r) => <a className="link" href={whatsappLink(r.customer_phone)} target="_blank" rel="noreferrer">{r.customer_phone}</a>, csv: (r) => r.customer_phone },
               { key: 'booking_ref', label: 'Booking', render: (r) => <button className="link" onClick={() => setOpenBookingId(r.id)}>{r.booking_ref}</button>, csv: (r) => r.booking_ref },
               { key: 'people', label: 'People' },
+              {
+                key: 'trip_group_id', label: 'Group',
+                render: (r) => <GroupSelect booking={r} groups={selected.groups || []} onSaved={refresh} />,
+                sortValue: (r) => groupLabel((selected.groups || []).find((g) => Number(g.id) === Number(r.trip_group_id))) || '~',
+                csv: (r) => groupLabel((selected.groups || []).find((g) => Number(g.id) === Number(r.trip_group_id))),
+              },
               { key: 'travel_mode', label: 'Transport', render: (r) => ticketsLabel(r) || '—', csv: (r) => ticketsLabel(r) },
               { key: 'pickup_name', label: 'Pickup', render: (r) => r.pickup_name || 'Self' },
               { key: 'amount', label: 'Total', render: (r) => money(r.amount) },
@@ -370,8 +508,9 @@ export default function Coordination() {
         </section>
       )}
 
-      {/* SECTION 3 · Trip expenses and profit (B2B records: B2B Vendors screen) */}
-      {selected && (
+      {/* SECTION 3 · Trip expenses and profit (B2B records: B2B Vendors screen);
+          hidden for now: SHOW_TRIP_EXPENSES at the top */}
+      {SHOW_TRIP_EXPENSES && selected && (
         <section className="coord-section sec-exp">
           <TripExpenses key={`exp-${selected.id}-${b2bVersion}`} departureId={selected.id} departure={selected} mode="office" />
         </section>
@@ -386,6 +525,24 @@ export default function Coordination() {
           fields={departureFields(lookups, form === 'new')}
           onClose={() => setForm(null)}
           onSubmit={saveDeparture}
+        />
+      )}
+
+      {groupForm && selected && (
+        <FormModal
+          title={groupForm === 'new' ? `Add a group · ${selected.trip_code || selected.trip_name}` : `Rename group ${groupForm.name}`}
+          submitLabel={groupForm === 'new' ? 'Add group' : 'Save'}
+          initial={groupForm === 'new' ? {} : { name: groupForm.name }}
+          fields={GROUP_FIELDS}
+          onClose={() => setGroupForm(null)}
+          onSubmit={async (values) => {
+            const body = { name: values.name };
+            if (groupForm === 'new') await api(`/departures/${selected.id}/groups`, { method: 'POST', body });
+            else await api(`/trip-groups/${groupForm.id}`, { method: 'PUT', body });
+            toast(groupForm === 'new' ? `Group ${values.name} added` : `Group ${values.name} saved`);
+            setGroupForm(null);
+            refresh();
+          }}
         />
       )}
 

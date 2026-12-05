@@ -13,13 +13,14 @@ import { Field, Modal, useToast } from './ui';
  *   mode="office"  Trip Coordination: add the office's own (approved at
  *                  once), approve / reject the guides', correct or delete
  *                  any, and see the trip's profit or loss
+ * batchId: the expenses of a batch (Batch Creation) instead of a trip
  */
 const OTHER = 'Other'; // picking it shows a box for the expense's own name
 const PAID_BY_LABEL ={ cash: 'Cash', upi: 'UPI', card: 'Card', other: 'Other' };
 const STATUS_TONE = { submitted: 'pending', approved: '', rejected: 'red' };
 const STATUS_TEXT = { submitted: 'Waiting for office', approved: 'Approved', rejected: 'Rejected' };
 
-function ExpenseForm({ expense, departureId, options, isLead, onClose, onSaved }) {
+function ExpenseForm({ expense, addPath, options, isLead, onClose, onSaved }) {
   const isNew = !expense.id;
   const [values, setValues] = useState({
     category: expense.category === OTHER ? '' : expense.category || '',
@@ -56,7 +57,7 @@ function ExpenseForm({ expense, departureId, options, isLead, onClose, onSaved }
       const body = { ...values, receipt: receipt || undefined, removeReceipt };
       const base = isLead ? '/lead' : '';
       const { data } = isNew
-        ? await api(isLead ? `/lead/trips/${departureId}/expenses` : `/departures/${departureId}/expenses`, { method: 'POST', body })
+        ? await api(addPath, { method: 'POST', body })
         : await api(`${base}/expenses/${expense.id}`, { method: 'PUT', body });
       onSaved(data, isNew ? 'Expense added' : 'Expense updated');
     } catch (err) {
@@ -146,13 +147,13 @@ function ExpenseForm({ expense, departureId, options, isLead, onClose, onSaved }
 }
 
 // Money in from the trip's bookings minus what was spent
-function TripProfit({ finance: f }) {
+function TripProfit({ finance: f, noun = 'trip' }) {
   const tone = (value) => (value > 0 ? 'profit' : value < 0 ? 'loss' : '');
   const word = (value) => (value < 0 ? 'Loss' : 'Profit');
   return (
     <div className="trip-profit">
       <div className={`trip-profit-main ${tone(f.profit)}`}>
-        <small>{word(f.profit)} on this trip</small>
+        <small>{word(f.profit)} on this {noun}</small>
         <b>{money(Math.abs(f.profit))}</b>
         <span>
           {money(f.income)} income − {money(f.expenses)} expenses
@@ -160,7 +161,7 @@ function TripProfit({ finance: f }) {
         </span>
       </div>
       <div className="trip-profit-grid">
-        <div><small>Trip income</small><b>{money(f.income)}</b><span>{f.bookings} bookings · {f.people} people{f.kept > 0 ? ` · ${money(f.kept)} kept from cancellations` : ''}{f.b2bNet ? ` · B2B ${money(f.b2bNet)}` : ''}</span></div>
+        <div><small>{noun === 'batch' ? 'Batch' : 'Trip'} income</small><b>{money(f.income)}</b><span>{f.bookings} bookings · {f.people} people{f.kept > 0 ? ` · ${money(f.kept)} kept from cancellations` : ''}{f.b2bNet ? ` · B2B ${money(f.b2bNet)}` : ''}</span></div>
         <div><small>Collected so far</small><b>{money(f.collected)}</b><span>{f.pending > 0 ? `${money(f.pending)} still to collect` : 'Everything collected'}</span></div>
         <div><small>Expenses</small><b>{money(f.expenses)}</b><span>{money(f.expensesApproved)} approved</span></div>
         <div className={tone(f.cashProfit)}><small>{word(f.cashProfit)} with money received so far</small><b>{money(Math.abs(f.cashProfit))}</b><span>Collected − expenses</span></div>
@@ -173,9 +174,11 @@ function TripProfit({ finance: f }) {
 //       'overview' = the money card only (Trip Coordination)
 //       'list' = the expense list only (Trip Coordination → Expenses tab)
 // onChanged: called after an expense is added, changed, reviewed or deleted
-export default function TripExpenses({ departureId, departure, mode = 'lead', view = 'all', onChanged }) {
+export default function TripExpenses({ departureId, batchId, departure, mode = 'lead', view = 'all', onChanged }) {
   const toast = useToast();
   const isLead = mode === 'lead';
+  // A batch's expenses (Batch Creation) or a trip's
+  const noun = batchId ? 'batch' : 'trip';
   const [exporting, setExporting] = useState(false);
 
   // Office: the trip's accounts as their own Excel (not the customer list)
@@ -194,7 +197,9 @@ export default function TripExpenses({ departureId, departure, mode = 'lead', vi
   const [editing, setEditing] = useState(null); // {} = new | expense
   const [busyId, setBusyId] = useState(null);
 
-  const path = isLead ? `/lead/trips/${departureId}/expenses` : `/departures/${departureId}/expenses`;
+  const path = batchId
+    ? (isLead ? `/lead/batches/${batchId}/expenses` : `/batches/${batchId}/expenses`)
+    : (isLead ? `/lead/trips/${departureId}/expenses` : `/departures/${departureId}/expenses`);
   const load = useCallback(() => {
     api(path).then(({ data: d }) => { setData(d); setError(''); }).catch((err) => setError(err.message));
   }, [path]);
@@ -236,7 +241,7 @@ export default function TripExpenses({ departureId, departure, mode = 'lead', vi
   const form = editing && data && (
     <ExpenseForm
       expense={editing}
-      departureId={departureId}
+      addPath={path}
       options={data}
       isLead={isLead}
       onClose={() => setEditing(null)}
@@ -255,7 +260,7 @@ export default function TripExpenses({ departureId, departure, mode = 'lead', vi
             <p>Income, collected amount and expense approvals</p>
           </div>
           <div className="toolbar">
-            {departure && (
+            {departure && !batchId && (
               <button type="button" className="btn alt" disabled={exporting} onClick={exportAccounts} title="Excel: profit / loss summary, every payment received and every expense">
                 {exporting ? 'Preparing…' : 'Export accounts'}
               </button>
@@ -302,13 +307,13 @@ export default function TripExpenses({ departureId, departure, mode = 'lead', vi
     <div className={`card trip-expenses${listOnly ? ' list-only' : ''}`}>
       <div className="cardhead">
         <div>
-          <h2>{listOnly ? 'Expense list' : 'Trip expenses'}</h2>
+          <h2>{listOnly ? 'Expense list' : batchId ? 'Batch expenses' : 'Trip expenses'}</h2>
           <p>{isLead
-            ? 'What you spent on this trip. You can change an expense until the office reviews it.'
-            : 'Office and guide expenses for this trip. Guide expenses wait for your approval; rejected ones are not counted.'}</p>
+            ? `What you spent on this ${noun}. You can change an expense until the office reviews it.`
+            : `Office and guide expenses for this ${noun}. Guide expenses wait for your approval; rejected ones are not counted.`}</p>
         </div>
         <div className="toolbar">
-          {!isLead && departure && !listOnly && (
+          {!isLead && departure && !batchId && !listOnly && (
             <button
               type="button"
               className="btn alt"
@@ -328,7 +333,7 @@ export default function TripExpenses({ departureId, departure, mode = 'lead', vi
 
       {data && (
         <>
-          {!isLead && !listOnly && data.finance && <TripProfit finance={data.finance} />}
+          {!isLead && !listOnly && data.finance && <TripProfit finance={data.finance} noun={noun} />}
           {!listOnly && <div className="details">
             {[
               ['Total spent', money(s.total)],

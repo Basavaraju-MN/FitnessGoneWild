@@ -4,6 +4,9 @@
 // (approved at once) and sees the trip's profit or loss there.
 // A guide can change or delete an expense only while it is not reviewed,
 // and only on their own trips.
+// An expense belongs to a trip (departure_id) or to a batch (batch_id, Batch
+// Creation: groups of several trips travelling together); "owner" below is
+// { departureId } or { batchId }.
 const { executeQuery } = require('../../db/connection');
 const { badRequest, notFound, logActivity, isDate } = require('../../utils/http');
 const { ensureSchema } = require('./trekLeadSchema');
@@ -24,9 +27,14 @@ const MINE = `
   SELECT dg.departure_id FROM departure_guides dg
   JOIN guides g ON g.id = dg.guide_id
   WHERE g.admin_user_id = ? AND g.is_active = 1`;
+// Batches of the logged-in guide
+const MY_BATCHES = `
+  SELECT bgd.batch_id FROM batch_guides bgd
+  JOIN guides g ON g.id = bgd.guide_id
+  WHERE g.admin_user_id = ? AND g.is_active = 1`;
 
 const LIST = `
-  SELECT e.id, e.departure_id, e.category, e.description, e.amount, e.paid_by, e.spent_on,
+  SELECT e.id, e.departure_id, e.batch_id, e.category, e.description, e.amount, e.paid_by, e.spent_on,
          e.receipt IS NOT NULL AS has_receipt, UNIX_TIMESTAMP(e.updated_at) AS version,
          e.status, e.review_note, e.reviewed_at, e.created_by, e.created_at,
          u.full_name AS created_by_name, r.full_name AS reviewed_by_name
@@ -90,9 +98,14 @@ const USED_NAMES = `
   WHERE category NOT IN (?)
   GROUP BY category ORDER BY uses DESC, category LIMIT 25`;
 
-const listFor = async (departureId) => {
+// The trip or batch an expense belongs to
+const ownerOf = (expense) => (expense.batch_id ? { batchId: Number(expense.batch_id) } : { departureId: Number(expense.departure_id) });
+const ownerWhere = (owner) => (owner.batchId ? ['e.batch_id = ?', owner.batchId] : ['e.departure_id = ?', owner.departureId]);
+
+const listFor = async (owner) => {
+  const [where, id] = ownerWhere(owner);
   const [items, used] = await Promise.all([
-    executeQuery(`${LIST} WHERE e.departure_id = ? ORDER BY e.spent_on DESC, e.id DESC`, [departureId]),
+    executeQuery(`${LIST} WHERE ${where} ORDER BY e.spent_on DESC, e.id DESC`, [id]),
     executeQuery(USED_NAMES, [CATEGORIES]),
   ]);
   const standard = CATEGORIES.filter((c) => c !== 'Other');
@@ -111,29 +124,42 @@ async function assertMyTrip(admin, departureId) {
   return id;
 }
 
-// The expense, only on the guide's own trips
+async function assertMyBatch(admin, batchId) {
+  await ensureSchema();
+  const id = Number(batchId);
+  if (!Number.isInteger(id) || id < 1) throw notFound('Batch not found');
+  const rows = await executeQuery(`SELECT 1 FROM batches WHERE id = ? AND id IN (${MY_BATCHES})`, [id, admin.id]);
+  if (!rows.length) throw notFound('Batch not found');
+  return id;
+}
+
+// The expense, only on the guide's own trips and batches
 async function myExpense(admin, expenseId) {
   await ensureSchema();
-  const [expense] = await executeQuery(`${LIST} WHERE e.id = ? AND e.departure_id IN (${MINE})`, [Number(expenseId) || 0, admin.id]);
+  const [expense] = await executeQuery(
+    `${LIST} WHERE e.id = ? AND (e.departure_id IN (${MINE}) OR e.batch_id IN (${MY_BATCHES}))`,
+    [Number(expenseId) || 0, admin.id, admin.id]
+  );
   if (!expense) throw notFound('Expense not found');
   return expense;
 }
 
-const tripExpenses = async (admin, departureId) => listFor(await assertMyTrip(admin, departureId));
+const tripExpenses = async (admin, departureId) => listFor({ departureId: await assertMyTrip(admin, departureId) });
+const batchExpensesOfGuide = async (admin, batchId) => listFor({ batchId: await assertMyBatch(admin, batchId) });
 
 // New expense. The office's own are approved at once (they are the reviewers).
-async function insertExpense(admin, departureId, body, { approved = false } = {}) {
+async function insertExpense(admin, owner, body, { approved = false } = {}) {
   const data = cleanExpense(body);
   const receipt = body.receipt ? readReceipt(body.receipt) : null;
   const result = await executeQuery(
-    `INSERT INTO trip_expenses (departure_id, category, description, amount, paid_by, spent_on, receipt_mime, receipt,
+    `INSERT INTO trip_expenses (departure_id, batch_id, category, description, amount, paid_by, spent_on, receipt_mime, receipt,
                                 created_by, status, reviewed_by, reviewed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, NOW(), NULL))`,
-    [departureId, data.category, data.description, data.amount, data.paid_by, data.spent_on,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, NOW(), NULL))`,
+    [owner.departureId || null, owner.batchId || null, data.category, data.description, data.amount, data.paid_by, data.spent_on,
       receipt?.mime || null, receipt?.buffer || null, admin?.id || null,
       approved ? 'approved' : 'submitted', approved ? admin?.id || null : null, approved]
   );
-  await logActivity(admin, 'create', 'trip_expense', result.insertId, `₹${data.amount} ${data.category} (trip ${departureId})`);
+  await logActivity(admin, 'create', 'trip_expense', result.insertId, `₹${data.amount} ${data.category} (${owner.batchId ? `batch ${owner.batchId}` : `trip ${owner.departureId}`})`);
 }
 
 async function changeExpense(admin, expense, body, onlyIfWaiting) {
@@ -153,9 +179,15 @@ async function changeExpense(admin, expense, body, onlyIfWaiting) {
 }
 
 async function addExpense(admin, departureId, body = {}) {
-  const id = await assertMyTrip(admin, departureId);
-  await insertExpense(admin, id, body);
-  return listFor(id);
+  const owner = { departureId: await assertMyTrip(admin, departureId) };
+  await insertExpense(admin, owner, body);
+  return listFor(owner);
+}
+
+async function addBatchExpenseOfGuide(admin, batchId, body = {}) {
+  const owner = { batchId: await assertMyBatch(admin, batchId) };
+  await insertExpense(admin, owner, body);
+  return listFor(owner);
 }
 
 // The guide can change it until the office has reviewed it
@@ -163,7 +195,7 @@ async function updateExpense(admin, expenseId, body = {}) {
   const expense = await myExpense(admin, expenseId);
   if (expense.status !== 'submitted') throw badRequest(`This expense is already ${expense.status} by the office`);
   await changeExpense(admin, expense, body, true);
-  return listFor(expense.departure_id);
+  return listFor(ownerOf(expense));
 }
 
 async function deleteExpense(admin, expenseId) {
@@ -171,7 +203,7 @@ async function deleteExpense(admin, expenseId) {
   if (expense.status !== 'submitted') throw badRequest(`This expense is already ${expense.status} by the office`);
   await executeQuery("DELETE FROM trip_expenses WHERE id = ? AND status = 'submitted'", [expense.id]);
   await logActivity(admin, 'delete', 'trip_expense', expense.id, `₹${expense.amount} ${expense.category}`);
-  return listFor(expense.departure_id);
+  return listFor(ownerOf(expense));
 }
 
 /* ---------------- Office (Trip Coordination) ---------------- */
@@ -180,7 +212,7 @@ async function deleteExpense(admin, expenseId) {
 // refunds on them), plus what was kept from cancelled ones (paid minus
 // refunds, also refunds still in process)
 const PENDING_REFUNDS = "(SELECT COALESCE(SUM(r.amount), 0) FROM booking_refunds r WHERE r.booking_id = b.id AND r.state = 'pending')";
-const finance = (withRefunds) => `
+const finance = (withRefunds, where = 'b.departure_id = ?') => `
   SELECT COUNT(CASE WHEN b.status IN ('confirmed','completed') THEN 1 END) AS bookings,
          COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') THEN b.people END), 0) AS people,
          COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') THEN b.amount - b.refund_amount END), 0) AS booked,
@@ -188,15 +220,20 @@ const finance = (withRefunds) => `
          COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') THEN b.balance_amount END), 0) AS pending,
          COALESCE(SUM(CASE WHEN b.status = 'cancelled'
            THEN GREATEST(0, b.amount_paid - b.refund_amount${withRefunds ? ` - ${PENDING_REFUNDS}` : ''}) END), 0) AS kept
-  FROM bookings b WHERE b.departure_id = ?`;
+  FROM bookings b WHERE ${where}`;
+// A batch's bookings: the customers of its groups
+const BATCH_BOOKINGS = 'b.trip_group_id IN (SELECT group_id FROM batch_groups WHERE batch_id = ?)';
 
-async function tripFinance(departureId, expenses) {
-  const [row] = await executeQuery(finance(true), [departureId]).catch((error) => {
+// owner: { departureId } (with its B2B money) or { batchId }
+async function tripFinance(owner, expenses) {
+  const where = owner.batchId ? BATCH_BOOKINGS : 'b.departure_id = ?';
+  const id = owner.batchId || owner.departureId;
+  const [row] = await executeQuery(finance(true, where), [id]).catch((error) => {
     if (error?.code !== 'ER_NO_SUCH_TABLE') throw error; // booking_refunds not there yet
-    return executeQuery(finance(false), [departureId]);
+    return executeQuery(finance(false, where), [id]);
   });
   const n = (key) => toAmount(row?.[key]);
-  const vendors = await b2b.tripMoney(departureId);
+  const vendors = owner.batchId ? null : await b2b.tripMoney(owner.departureId);
   const b2bNet = vendors ? vendors.net : 0;
   const b2bInHand = vendors ? vendors.inHand : 0;
   const income = toAmount(n('booked') + n('kept') + b2bNet);
@@ -221,12 +258,15 @@ async function tripFinance(departureId, expenses) {
   };
 }
 
-async function departureExpenses(departureId) {
+// Expenses of a trip or a batch, with its money (income, collected, profit)
+async function expensesFor(owner) {
   await ensureSchema();
-  const id = Number(departureId);
-  const list = await listFor(id);
-  return { ...list, finance: await tripFinance(id, list.summary) };
+  const list = await listFor(owner);
+  return { ...list, finance: await tripFinance(owner, list.summary) };
 }
+
+const departureExpenses = (departureId) => expensesFor({ departureId: Number(departureId) });
+const batchExpenses = (batchId) => expensesFor({ batchId: Number(batchId) });
 
 /* ---------------- Trip report (Excel export in Trip Coordination) ---------------- */
 
@@ -304,7 +344,7 @@ async function tripReport(departureId) {
 
 async function officeExpense(expenseId) {
   await ensureSchema();
-  const [expense] = await executeQuery('SELECT id, departure_id, amount, category, status FROM trip_expenses WHERE id = ?', [Number(expenseId) || 0]);
+  const [expense] = await executeQuery('SELECT id, departure_id, batch_id, amount, category, status FROM trip_expenses WHERE id = ?', [Number(expenseId) || 0]);
   if (!expense) throw notFound('Expense not found');
   return expense;
 }
@@ -313,22 +353,31 @@ async function addOfficeExpense(admin, departureId, body = {}) {
   await ensureSchema();
   const id = Number(departureId);
   if (!(await executeQuery('SELECT id FROM departures WHERE id = ?', [id])).length) throw notFound('Trip not found');
-  await insertExpense(admin, id, body, { approved: true });
+  await insertExpense(admin, { departureId: id }, body, { approved: true });
   return departureExpenses(id);
+}
+
+// The office's expense of a batch (approved at once)
+async function addOfficeBatchExpense(admin, batchId, body = {}) {
+  await ensureSchema();
+  const id = Number(batchId);
+  if (!(await executeQuery('SELECT id FROM batches WHERE id = ?', [id])).length) throw notFound('Batch not found');
+  await insertExpense(admin, { batchId: id }, body, { approved: true });
+  return batchExpenses(id);
 }
 
 // The office can correct any expense (a guide's too) or delete it
 async function updateOfficeExpense(admin, expenseId, body = {}) {
   const expense = await officeExpense(expenseId);
   await changeExpense(admin, expense, body, false);
-  return departureExpenses(expense.departure_id);
+  return expensesFor(ownerOf(expense));
 }
 
 async function deleteOfficeExpense(admin, expenseId) {
   const expense = await officeExpense(expenseId);
   await executeQuery('DELETE FROM trip_expenses WHERE id = ?', [expense.id]);
   await logActivity(admin, 'delete', 'trip_expense', expense.id, `₹${expense.amount} ${expense.category}`);
-  return departureExpenses(expense.departure_id);
+  return expensesFor(ownerOf(expense));
 }
 
 // status: approved | rejected | submitted (undo); note optional
@@ -344,7 +393,7 @@ async function reviewExpense(admin, expenseId, body = {}) {
   );
   const action = status === 'submitted' ? 'reopen' : status === 'approved' ? 'approve' : 'reject';
   await logActivity(admin, action, 'trip_expense', expense.id, `₹${expense.amount} ${expense.category}${note ? ` · ${note}` : ''}`);
-  return departureExpenses(expense.departure_id);
+  return expensesFor(ownerOf(expense));
 }
 
 /* ---------------- Bill photo ---------------- */
@@ -359,7 +408,7 @@ async function sendReceipt(res, expenseId, where = '', params = []) {
 }
 
 // Guide: only receipts on their own trips; office: any
-const myReceipt = (admin, res, expenseId) => sendReceipt(res, expenseId, `AND e.departure_id IN (${MINE})`, [admin.id]);
+const myReceipt = (admin, res, expenseId) => sendReceipt(res, expenseId, `AND (e.departure_id IN (${MINE}) OR e.batch_id IN (${MY_BATCHES}))`, [admin.id, admin.id]);
 const officeReceipt = (res, expenseId) => sendReceipt(res, expenseId);
 
 module.exports = {
@@ -369,6 +418,10 @@ module.exports = {
   updateExpense,
   deleteExpense,
   departureExpenses,
+  batchExpenses,
+  batchExpensesOfGuide,
+  addBatchExpenseOfGuide,
+  addOfficeBatchExpense,
   addOfficeExpense,
   updateOfficeExpense,
   deleteOfficeExpense,

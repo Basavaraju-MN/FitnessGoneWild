@@ -6,24 +6,41 @@
 //                         "Netravathi, Nethravathi" (shown on its page, for Google)
 //   advance_per_ticket    "Reserve your slot" amount per ticket (+GST);
 //                         empty = the usual ₹1,500, 0 = no reserving
+// People columns of bookings were TINYINT (127 at most); custom packages can
+// have more, so they are widened to SMALLINT (up to 32,767)
 const { executeQuery } = require('../../db/connection');
 
-const COLUMNS = [
-  ['featured_in_category', 'ALTER TABLE trips ADD COLUMN featured_in_category TINYINT(1) NOT NULL DEFAULT 0 AFTER is_featured'],
-  ['search_names', 'ALTER TABLE trips ADD COLUMN search_names VARCHAR(200) NULL AFTER name'],
-  ['advance_per_ticket', 'ALTER TABLE trips ADD COLUMN advance_per_ticket DECIMAL(10,2) NULL AFTER price_note'],
+const COLUMNS = [ // [table, column, how to add it]
+  ['trips', 'featured_in_category', 'ALTER TABLE trips ADD COLUMN featured_in_category TINYINT(1) NOT NULL DEFAULT 0 AFTER is_featured'],
+  ['trips', 'search_names', 'ALTER TABLE trips ADD COLUMN search_names VARCHAR(200) NULL AFTER name'],
+  ['trips', 'advance_per_ticket', 'ALTER TABLE trips ADD COLUMN advance_per_ticket DECIMAL(10,2) NULL AFTER price_note'],
 ];
+
+const WIDEN = [ // [table, column, how to widen it]
+  ['bookings', 'people', 'ALTER TABLE bookings MODIFY COLUMN people SMALLINT NOT NULL DEFAULT 1'],
+  ['bookings', 'with_transport_people', 'ALTER TABLE bookings MODIFY COLUMN with_transport_people SMALLINT NOT NULL DEFAULT 0'],
+  ['bookings', 'without_transport_people', 'ALTER TABLE bookings MODIFY COLUMN without_transport_people SMALLINT NOT NULL DEFAULT 0'],
+  ['booking_ticket_options', 'people', 'ALTER TABLE booking_ticket_options MODIFY COLUMN people SMALLINT NOT NULL DEFAULT 0'],
+];
+
+const columnType = `
+  SELECT DATA_TYPE AS type FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`;
 
 const hasColumn = `
   SELECT 1 FROM information_schema.COLUMNS
-  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trips' AND COLUMN_NAME = ?`;
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`;
 
 let ready = null;
 function ensureSchema() {
   if (!ready) {
     ready = (async () => {
-      for (const [column, add] of COLUMNS) {
-        if (!(await executeQuery(hasColumn, [column])).length) await executeQuery(add);
+      for (const [table, column, add] of COLUMNS) {
+        if (!(await executeQuery(hasColumn, [table, column])).length) await executeQuery(add);
+      }
+      for (const [table, column, widen] of WIDEN) {
+        const [col] = await executeQuery(columnType, [table, column]);
+        if (col && String(col.type).toLowerCase() === 'tinyint') await executeQuery(widen);
       }
     })().catch((error) => {
       ready = null; // try again next time

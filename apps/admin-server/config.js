@@ -58,6 +58,8 @@ module.exports = {
     coupons: ['admin'],
     bookings: ['admin', 'sales', 'operations'],
     coordination: ['admin', 'operations'],
+    // Batch Creation (trip groups combined, e.g. one bus)
+    batches: ['admin', 'operations'],
     customers: ['admin', 'sales', 'operations'],
     enquiries: ['admin', 'sales'],
     payments: ['admin'],
