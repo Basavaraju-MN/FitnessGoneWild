@@ -1263,3 +1263,32 @@ button.avatar:hover { background: var(--cp-brand-blue-90); }
 .booked-via { display: inline-block; border-radius: 20px; padding: 4px 9px; font-size: 11px; font-weight: bold; white-space: nowrap; }
 .booked-via.online { background: var(--cp-brand-blue-20); color: var(--cp-brand-blue); }
 .booked-via.offline { background: var(--tint-amber-bg); color: var(--tint-amber); }
+
+/* Trip groups (Trip Coordination): one card per group (name and people);
+   a click shows only that group's customers */
+.trip-groups-panel { margin: 14px 0 6px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--cp-card); }
+.trip-groups-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.trip-groups-head b { display: block; color: var(--heading); }
+.trip-groups-head small { color: var(--muted); font-size: 12.5px; }
+.trip-group-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 12px; }
+.trip-group-card { text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--cp-surface-lighter-gray); cursor: pointer; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--text, inherit); }
+.trip-group-card:hover { border-color: var(--cp-brand-blue); }
+.trip-group-card.active { border-color: var(--cp-brand-blue); background: var(--cp-brand-blue-20); }
+.trip-group-card.ungrouped { border-style: dashed; }
+.trip-group-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.trip-group-top b { font-size: 15px; color: var(--heading); }
+.trip-group-count { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.trip-group-actions { display: flex; gap: 14px; margin-top: 4px; }
+.danger-link { color: var(--cp-error) !important; }
+.trip-groups-all { margin-top: 8px; }
+.trip-group-select { max-width: 150px; }
+
+
+/* Batch Creation */
+.batch-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.batch-chip { display: inline-block; padding: 3px 9px; border-radius: 999px; background: var(--cp-brand-blue-20); color: var(--cp-brand-blue); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.batch-detail { margin-top: 18px; display: flex; flex-direction: column; gap: 14px; }
+.batch-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--cp-card); }
+.batch-detail-head h2 { margin: 0 0 8px; font-size: 20px; color: var(--heading); }
+.danger-text { color: var(--cp-error) !important; }
+.batch-guides { margin: 0 0 8px; font-size: 13.5px; }

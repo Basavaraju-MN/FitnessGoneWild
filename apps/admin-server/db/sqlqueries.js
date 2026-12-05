@@ -285,7 +285,7 @@ const sqlqueries = {
   departuresWhereTrip: 'd.trip_id = ?',
   departuresWhereId: 'd.id = ?',
   getDepartureCustomers: `
-    SELECT b.id, b.booking_ref, b.status, b.payment_status, b.people,
+    SELECT b.id, b.booking_ref, b.status, b.payment_status, b.people, b.trip_group_id,
            b.with_transport_people, b.without_transport_people, b.travel_mode,
            b.amount, b.amount_paid, b.balance_amount, b.payment_type, b.notes,
            c.id AS customer_id, c.name AS customer_name, c.phone AS customer_phone, c.email AS customer_email,

@@ -88,8 +88,10 @@ async function bookingCoupon(code, { tripId, people, tripAmount, gstPercent }) {
 }
 
 // Booking taken by phone / WhatsApp / walk-in
-// People in one booking (the column holds up to 127)
-const MAX_PEOPLE = 99;
+// People in one booking: custom packages can be big groups (100+).
+// The columns are SMALLINT (tripSchema.js widens them), so this is only a
+// guard against an amount typed in the People box.
+const MAX_PEOPLE = 9999;
 // The same booking (trip, customer, people, amount) saved in the last 3 minutes
 const RECENT_SAME_BOOKING = `
   SELECT booking_ref FROM bookings
@@ -117,8 +119,7 @@ async function createBooking(admin, body) {
     : Math.max(0, Number(body.without_transport_people) || 0);
   const people = withTransport + withoutTransport;
   if (people < 1) throw badRequest('Add at least one person');
-  // The database keeps at most 127 per booking (and seats must stay right):
-  // a big number here is almost always the amount typed in the wrong box
+  // A number this big is almost always the amount typed in the wrong box
   if (people > MAX_PEOPLE) {
     throw badRequest(`People: ${MAX_PEOPLE} at most in one booking (you entered ${people}). Did you type the amount in the People box?`);
   }
@@ -235,7 +236,11 @@ async function updateBooking(admin, id, body) {
   const booking = await dbops.getBookingRow(id);
   if (!booking) throw notFound('Booking not found');
 
-  const data = pick(body, ['status', 'pickup_point_id', 'notes', 'amount']);
+  const data = pick(body, ['status', 'pickup_point_id', 'notes', 'amount', 'trip_group_id']);
+  // Trip group (Trip Coordination): a group of this booking's trip date; empty = none
+  if (data.trip_group_id !== undefined) {
+    data.trip_group_id = await require('../coordination/tripGroups').groupForBooking(data.trip_group_id, booking.departure_id);
+  }
   // A booking given to a B2B vendor stays as it is (its seats and money are
   // in the B2B record); a booking cannot be marked transferred here either
   if (booking.status === 'transferred' && (data.status !== undefined && data.status !== 'transferred' || data.amount !== undefined || body.trip_amount !== undefined && body.trip_amount !== '')) {
@@ -430,7 +435,10 @@ async function moveBooking(admin, id, body = {}) {
     throw badRequest(`Only ${Math.max(0, seatsLeft)} seat${seatsLeft === 1 ? '' : 's'} left on ${showDate(to.start_date)} (this booking has ${people}). Tick "Move even if full" to move it anyway.`);
   }
 
+  // Its trip group belongs to the old date: the booking leaves it
+  await require('../trekLead/trekLeadSchema').ensureSchema();
   await dbops.updateBooking(booking.id, {
+    trip_group_id: null,
     departure_id: to.id,
     trek_start_date: to.start_date,
     trek_end_date: to.end_date,

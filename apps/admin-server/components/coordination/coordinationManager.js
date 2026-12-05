@@ -6,6 +6,8 @@ const tripCode = require('../../../server/src/components/trip/tripCode');
 const trekLead = require('../trekLead/trekLeadManager');
 // B2B tables (inbound vendor shown on each customer)
 const b2b = require('../b2b/b2bManager');
+// Trip groups: Saturday / Sunday, Bus 1 / Bus 2… with their own vehicle and guides
+const tripGroups = require('./tripGroups');
 const {
   badRequest,
   notFound,
@@ -76,10 +78,10 @@ async function getDeparture(id) {
   const departure = await dbops.getDepartureById(id);
   if (!departure) throw notFound('Trip coordination not found');
 
-  const customers = await dbops.getDepartureCustomers(id);
+  const [customers, groups] = await Promise.all([dbops.getDepartureCustomers(id), tripGroups.listGroups(id)]);
   // Price options each customer booked ("2 × Chennai to Chennai"), if any
   const tickets = await dbops.getBookingTicketOptions(customers.map((c) => c.id));
-  return { ...departure, customers: customers.map((c) => ({ ...c, tickets: tickets.get(c.id) || [] })) };
+  return { ...departure, groups, customers: customers.map((c) => ({ ...c, tickets: tickets.get(c.id) || [] })) };
 }
 
 async function createDeparture(admin, body) {

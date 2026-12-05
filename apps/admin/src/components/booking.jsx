@@ -185,15 +185,15 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
               .filter((p) => p.trip_id === departureOf(values)?.trip_id)
               .map((p) => ({ value: p.id, label: p.address ? `${p.name} – ${p.address}` : p.name })),
         },
-        { name: 'with_transport_people', label: 'People with transport', type: 'number', min: 0, max: 99, hidden: (values) => optionsOf(values).length > 0 },
-        { name: 'without_transport_people', label: 'People without transport', type: 'number', min: 0, max: 99, hidden: (values) => optionsOf(values).length > 0 },
+        { name: 'with_transport_people', label: 'People with transport', type: 'number', min: 0, max: 9999, hidden: (values) => optionsOf(values).length > 0 },
+        { name: 'without_transport_people', label: 'People without transport', type: 'number', min: 0, max: 9999, hidden: (values) => optionsOf(values).length > 0 },
         // A trek with price options: people per option instead
         ...allOptions.map((o) => ({
           name: `ticket_${o.id}`,
           label: `${o.label} (${money(o.price)})`,
           type: 'number',
           min: 0,
-          max: 99,
+          max: 9999,
           hint: 'People',
           hidden: (values) => departureOf(values)?.trip_id !== o.trip_id,
         })),

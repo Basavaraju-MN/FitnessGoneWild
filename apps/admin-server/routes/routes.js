@@ -50,6 +50,11 @@ router.post('/lead/trips/:id/expenses', requireTrekLead, controller.addLeadExpen
 router.put('/lead/expenses/:id', requireTrekLead, controller.updateLeadExpense);
 router.delete('/lead/expenses/:id', requireTrekLead, controller.deleteLeadExpense);
 router.get('/lead/expenses/:id/receipt', requireTrekLead, controller.getLeadExpenseReceipt);
+// The guide's batches (Batch Creation): customers and the batch's expenses
+router.get('/lead/batches', requireTrekLead, controller.getLeadBatches);
+router.get('/lead/batches/:id', requireTrekLead, controller.getLeadBatch);
+router.get('/lead/batches/:id/expenses', requireTrekLead, controller.getLeadBatchExpenses);
+router.post('/lead/batches/:id/expenses', requireTrekLead, controller.addLeadBatchExpense);
 router.get('/lead/collections/:orderId', requireTrekLead, controller.getLeadCollection);
 
 router.get('/trips', can('packages'), controller.getTrips);
@@ -71,6 +76,19 @@ router.get('/departures', can('coordination'), controller.getDepartures);
 router.get('/departures/:id', can('coordination'), controller.getDeparture);
 router.post('/departures', can('coordination'), controller.createDeparture);
 router.put('/departures/:id', can('coordination'), controller.updateDeparture);
+// Trip groups (Saturday / Sunday, Bus 1 / 2…): own vehicle and guides
+router.post('/departures/:id/groups', can('coordination'), controller.createTripGroup);
+router.put('/trip-groups/:id', can('coordination'), controller.updateTripGroup);
+router.delete('/trip-groups/:id', can('coordination'), controller.deleteTripGroup);
+// Batch Creation: trip groups combined (e.g. one bus), all their customers in one list
+router.get('/batches', can('batches'), controller.getBatches);
+router.get('/batches/groups', can('batches'), controller.getBatchableGroups);
+router.get('/batches/:id', can('batches'), controller.getBatch);
+router.post('/batches', can('batches'), controller.createBatch);
+router.put('/batches/:id', can('batches'), controller.updateBatch);
+router.delete('/batches/:id', can('batches'), controller.deleteBatch);
+router.get('/batches/:id/expenses', can('batches'), controller.getBatchExpenses);
+router.post('/batches/:id/expenses', can('batches'), controller.addBatchExpense);
 // Expenses guides added for a trip: review (approve / reject) and bill photos
 router.get('/departures/:id/expenses', can('coordination'), controller.getDepartureExpenses);
 
@@ -91,10 +109,11 @@ router.post('/b2b/vendors/:id/settle', can('b2b'), controller.settleB2BVendor);
 // Excel trip report: every payment received, every expense, profit / loss
 router.get('/departures/:id/report', can('coordination'), controller.getDepartureReport);
 router.post('/departures/:id/expenses', can('coordination'), controller.addOfficeExpense);
-router.put('/expenses/:id', can('coordination'), controller.updateOfficeExpense);
-router.delete('/expenses/:id', can('coordination'), controller.deleteOfficeExpense);
-router.patch('/expenses/:id', can('coordination'), controller.reviewExpense);
-router.get('/expenses/:id/receipt', can('coordination'), controller.getExpenseReceipt);
+// An expense of a trip or of a batch: Trip Coordination or Batch Creation
+router.put('/expenses/:id', can(['coordination', 'batches']), controller.updateOfficeExpense);
+router.delete('/expenses/:id', can(['coordination', 'batches']), controller.deleteOfficeExpense);
+router.patch('/expenses/:id', can(['coordination', 'batches']), controller.reviewExpense);
+router.get('/expenses/:id/receipt', can(['coordination', 'batches']), controller.getExpenseReceipt);
 
 router.get('/bookings', can('bookings'), controller.getBookings);
 router.get('/bookings/:id', can('bookings'), controller.getBooking);
