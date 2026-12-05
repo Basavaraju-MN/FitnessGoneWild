@@ -589,11 +589,47 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
 
   if (!booking) return null;
 
-  // Edit: price per person (without GST); the total is price × people + GST − coupon
+  // Edit: price per person (without GST); the total is price × people + GST − coupon.
+  // A booking without price options can also change transport (with ⇄ without):
+  // then there is a price per person for each, total = with × price + without × price.
   const editPeople = Math.max(1, Number(booking.people) || 1);
   const editTripAmount = (Number(booking.amount) + (Number(booking.discount_amount) || 0)) / (1 + Number(lookups?.gstPercent ?? 5) / 100);
-  const editPerPerson = Math.round((editTripAmount / editPeople) * 100) / 100;
-  const editBaseOf = (values) => Math.round((Number(values.price_per_person) || 0) * editPeople * 100) / 100;
+  const round2 = (n) => Math.round(n * 100) / 100;
+  const editPerPerson = round2(editTripAmount / editPeople);
+  const canChangeTransport = !booking.tickets?.length && booking.status !== 'transferred';
+  const editTrip = lookups?.trips?.find((t) => t.id === booking.trip_id);
+  const listWith = Number(editTrip?.with_transport_price || editTrip?.price) || 0;
+  const listWithout = Number(editTrip?.without_transport_price || editTrip?.price) || 0;
+  const bookedWith = Number(booking.with_transport_people) || 0;
+  const bookedWithout = Number(booking.without_transport_people) || 0;
+  // Starting prices: what this booking pays now (a mixed booking: the trip's
+  // prices scaled to its amount); a mode it does not have yet: the trip's price
+  const mixFactor = bookedWith && bookedWithout && (bookedWith * listWith + bookedWithout * listWithout) > 0
+    ? editTripAmount / (bookedWith * listWith + bookedWithout * listWithout) : 0;
+  const editStart = {
+    with_transport_people: bookedWith,
+    without_transport_people: bookedWithout,
+    price_with: mixFactor ? round2(listWith * mixFactor) : bookedWith ? editPerPerson : listWith,
+    price_without: mixFactor ? round2(listWithout * mixFactor) : bookedWithout ? editPerPerson : listWithout,
+  };
+  const editWith = (values) => Math.max(0, Number(values.with_transport_people) || 0);
+  const editWithout = (values) => Math.max(0, Number(values.without_transport_people) || 0);
+  const editBaseOf = (values) => (canChangeTransport
+    ? round2(editWith(values) * (Number(values.price_with) || 0) + editWithout(values) * (Number(values.price_without) || 0))
+    : round2((Number(values.price_per_person) || 0) * editPeople));
+  const editTotalLine = (values) => {
+    const g = Number(lookups?.gstPercent ?? 5);
+    const off = Number(booking.discount_amount) || 0;
+    const base = editBaseOf(values);
+    const total = round2(base * (1 + g / 100) - off);
+    const coupon = off > 0 ? ` − Coupon ${booking.coupon_code} ${money(off)}` : '';
+    return `${money(base)} + GST ${g}%${coupon} = Total ${money(total)} · Already paid: ${money(booking.amount_paid)}`;
+  };
+  // Price or transport changed: the amount is sent (otherwise left exactly as it is)
+  const editAmountChanged = (values) => (canChangeTransport
+    ? ['with_transport_people', 'without_transport_people', 'price_with', 'price_without']
+      .some((k) => String(values[k]) !== String(editStart[k]))
+    : String(values.price_per_person) !== String(editPerPerson));
 
   const rows = [
     ['Customer', booking.customer_name],
@@ -837,27 +873,49 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
       {editing && (
         <FormModal
           title={`Edit ${booking.booking_ref}`}
-          initial={{ ...booking, price_per_person: editPerPerson }}
+          initial={{ ...booking, price_per_person: editPerPerson, ...editStart }}
           fields={[
+            // Transport: move people between with and without (same number of people)
+            ...(canChangeTransport ? [
+              {
+                name: 'with_transport_people', label: 'People with transport', type: 'number', min: 0, max: editPeople,
+                hint: (values) => {
+                  const sum = editWith(values) + editWithout(values);
+                  return sum !== editPeople
+                    ? `⚠ With + without must be ${editPeople} (now ${sum})`
+                    : `Booked: ${bookedWith} with, ${bookedWithout} without`;
+                },
+              },
+              { name: 'without_transport_people', label: 'People without transport', type: 'number', min: 0, max: editPeople },
+            ] : []),
             {
               name: 'pickup_point_id',
               label: 'Pickup point',
               type: 'select',
+              required: canChangeTransport,
+              // Nobody with transport: no pickup
+              hidden: (values) => canChangeTransport && editWith(values) === 0,
               options: (lookups?.pickupPoints || [])
                 .filter((p) => p.trip_id === booking.trip_id)
                 .map((p) => ({ value: p.id, label: p.name })),
             },
-            {
-              name: 'price_per_person', label: `Price per person (₹, without GST) · ${editPeople} people`, type: 'number', min: 0, step: '0.01',
-              hint: (values) => {
-                const g = Number(lookups?.gstPercent ?? 5);
-                const off = Number(booking.discount_amount) || 0;
-                const base = editBaseOf(values);
-                const total = Math.round((base * (1 + g / 100) - off) * 100) / 100;
-                const coupon = off > 0 ? ` − Coupon ${booking.coupon_code} ${money(off)}` : '';
-                return `× ${editPeople} people = ${money(base)} + GST ${g}%${coupon} = Total ${money(total)} · Already paid: ${money(booking.amount_paid)}`;
+            ...(canChangeTransport ? [
+              {
+                name: 'price_with', label: 'Price per person with transport (₹, without GST)', type: 'number', min: 0, step: '0.01',
+                hidden: (values) => editWith(values) === 0,
+                hint: (values) => (editWithout(values) === 0 ? editTotalLine(values) : `Trip price: ${money(listWith)}`),
               },
-            },
+              {
+                name: 'price_without', label: 'Price per person without transport (₹, without GST)', type: 'number', min: 0, step: '0.01',
+                hidden: (values) => editWithout(values) === 0,
+                hint: (values) => (editWith(values) === 0 ? editTotalLine(values) : `Trip price: ${money(listWithout)} · ${editTotalLine(values)}`),
+              },
+            ] : [
+              {
+                name: 'price_per_person', label: `Price per person (₹, without GST) · ${editPeople} people`, type: 'number', min: 0, step: '0.01',
+                hint: (values) => `× ${editPeople} people = ${editTotalLine(values)}`,
+              },
+            ]),
             soldByField(lookups, booking),
             { name: 'notes', label: 'Notes', type: 'textarea', full: true },
           ]}
@@ -866,9 +924,10 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
             await api(`/bookings/${booking.id}`, {
               method: 'PATCH',
               body: {
-                pickup_point_id: values.pickup_point_id,
-                // Only when the price was changed (an unchanged rounded price would move the total by paise)
-                trip_amount: String(values.price_per_person) === String(editPerPerson) ? '' : editBaseOf(values),
+                pickup_point_id: canChangeTransport && editWith(values) === 0 ? '' : values.pickup_point_id,
+                ...(canChangeTransport ? { with_transport_people: editWith(values), without_transport_people: editWithout(values) } : {}),
+                // Only when the price or transport was changed (an unchanged rounded price would move the total by paise)
+                trip_amount: editAmountChanged(values) ? editBaseOf(values) : '',
                 notes: values.notes,
                 sold_by: values.sold_by ?? '',
               },

@@ -246,6 +246,34 @@ async function updateBooking(admin, id, body) {
   if (booking.status === 'transferred' && (data.status !== undefined && data.status !== 'transferred' || data.amount !== undefined || body.trip_amount !== undefined && body.trip_amount !== '')) {
     throw badRequest('This booking was transferred to a B2B vendor. Its status and amount cannot be changed.');
   }
+  // Transport changed later (e.g. with → without): the same number of people,
+  // moved between with and without transport (the office sets the new price)
+  let transportChanged = false;
+  if (body.with_transport_people !== undefined || body.without_transport_people !== undefined) {
+    const withT = Number(body.with_transport_people ?? booking.with_transport_people);
+    const withoutT = Number(body.without_transport_people ?? booking.without_transport_people);
+    if (!Number.isInteger(withT) || !Number.isInteger(withoutT) || withT < 0 || withoutT < 0) {
+      throw badRequest('People with / without transport: whole numbers');
+    }
+    if (withT !== Number(booking.with_transport_people) || withoutT !== Number(booking.without_transport_people)) {
+      if (booking.status === 'transferred') throw badRequest('This booking was transferred to a B2B vendor. Its transport cannot be changed.');
+      if ((await dbops.getBookingTicketOptions([booking.id])).get(booking.id)?.length) {
+        throw badRequest('This booking has price options (tickets): its transport cannot be changed here');
+      }
+      if (withT + withoutT !== Number(booking.people)) {
+        throw badRequest(`With + without transport must add up to ${booking.people} people`);
+      }
+      data.with_transport_people = withT;
+      data.without_transport_people = withoutT;
+      data.travel_mode = withT && withoutT ? 'mixed' : withT ? 'with_transport' : 'without_transport';
+      // Nobody with transport: no pickup; someone with transport: a pickup is needed
+      if (!withT) data.pickup_point_id = null;
+      else if (!(data.pickup_point_id || booking.pickup_point_id)) throw badRequest('Choose a pickup point for the people with transport');
+      transportChanged = true;
+    }
+  }
+  if (data.pickup_point_id === '') data.pickup_point_id = null;
+
   if (data.status === 'transferred' && booking.status !== 'transferred') {
     throw badRequest('Use “Transfer to vendor” in Trip Coordination to transfer a booking');
   }
@@ -266,7 +294,9 @@ async function updateBooking(admin, id, body) {
   if (data.amount !== undefined) {
     data.amount = toMoney(data.amount);
     if (data.amount < Number(booking.amount_paid)) {
-      throw badRequest('Total cannot be less than the amount already paid');
+      // e.g. paid in full with transport, then changed to without transport
+      throw badRequest(`The new total ₹${data.amount} is less than the ₹${Number(booking.amount_paid)} already paid. `
+        + 'Keep the total at least the amount paid, and give the difference back with Refund on this booking.');
     }
     data.balance_amount = toMoney(data.amount - Number(booking.amount_paid));
     data.payment_status = paymentStatusFor(data.amount, Number(booking.amount_paid));
@@ -284,7 +314,18 @@ async function updateBooking(admin, id, body) {
     );
   }
 
-  await logActivity(admin, 'update', 'booking', booking.id, Object.keys(data).join(', '));
+  await logActivity(admin, 'update', 'booking', booking.id, transportChanged
+    ? `transport: ${booking.with_transport_people} with / ${booking.without_transport_people} without → ${data.with_transport_people} with / ${data.without_transport_people} without; ${Object.keys(data).join(', ')}`
+    : Object.keys(data).join(', '));
+
+  // The invoice shows the transport and the pickup: a new version when either
+  // changed (amount changes get one anyway when the invoice is next opened)
+  const pickupChanged = data.pickup_point_id !== undefined
+    && String(data.pickup_point_id ?? '') !== String(booking.pickup_point_id ?? '');
+  if (transportChanged || pickupChanged) {
+    await invoiceStore.ensureInvoice(booking.id, admin.id, { force: true }).catch((error) =>
+      console.error('Invoice save failed:', error?.message || error));
+  }
   return { id: booking.id };
 }
 
