@@ -107,6 +107,15 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
   const allOptions = lookups?.priceOptions || [];
   const optionsOf = (values) => allOptions.filter((o) => o.trip_id === departureOf(values)?.trip_id);
   const optionPeople = (values, option) => Math.max(0, Number(values[`ticket_${option.id}`]) || 0);
+  // People in the booking (with + without transport, or per price option)
+  const peopleOf = (values) => (optionsOf(values).length
+    ? optionsOf(values).reduce((sum, o) => sum + optionPeople(values, o), 0)
+    : (Number(values.with_transport_people) || 0) + (Number(values.without_transport_people) || 0));
+  // Trip amount without GST for the whole booking: a trek with price options
+  // takes the amount for all people; otherwise price per person × people
+  const baseOf = (values) => (optionsOf(values).length
+    ? Number(values.trip_amount) || 0
+    : Math.round((Number(values.price_per_person) || 0) * peopleOf(values) * 100) / 100);
 
   const gstPercent = Number(lookups?.gstPercent ?? GST_RATE * 100);
   const withGst = (base) => Math.round(Number(base || 0) * (1 + gstPercent / 100) * 100) / 100;
@@ -118,7 +127,7 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
   const couponOf = (values) => couponsOf(values).find((c) => c.code === values.coupon_code);
   const discountOf = (values) => {
     const coupon = couponOf(values);
-    const base = Number(values.trip_amount) || 0;
+    const base = baseOf(values);
     if (!coupon || base <= 0) return 0;
     // GST first: the coupon comes off the total with GST
     const gross = withGst(base);
@@ -127,7 +136,7 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
     return Math.round(Math.min(Math.max(0, off), gross) * 100) / 100;
   };
   // Trip amount + GST, minus the coupon
-  const totalOf = (values) => Math.round((withGst(values.trip_amount) - discountOf(values)) * 100) / 100;
+  const totalOf = (values) => Math.round((withGst(baseOf(values)) - discountOf(values)) * 100) / 100;
 
   // Trip price × people, without GST (GST is added on top)
   const suggested = (values) => {
@@ -198,12 +207,38 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
           hidden: (values) => departureOf(values)?.trip_id !== o.trip_id,
         })),
         {
+          // Usual case: the price of one person; the total is price × people
+          name: 'price_per_person',
+          label: 'Price per person (₹, without GST)',
+          type: 'number',
+          min: 0,
+          step: '0.01',
+          required: true,
+          hidden: (values) => optionsOf(values).length > 0,
+          hint: (values) => {
+            const trip = tripOf(values);
+            const listed = trip ? Number(trip.with_transport_price || trip.price) : 0;
+            const people = peopleOf(values);
+            const base = baseOf(values);
+            if (!(Number(values.price_per_person) > 0)) return listed ? `Trip price: ${money(listed)} per person` : 'Price of one person';
+            const off = discountOf(values);
+            return [
+              `${money(values.price_per_person)} × ${people} people = ${money(base)}`,
+              `+ GST ${gstPercent}% ${money(withGst(base) - base)}`,
+              off > 0 ? `− Coupon ${money(off)}` : '',
+              `= Total ${money(totalOf(values))}`,
+            ].filter(Boolean).join(' · ');
+          },
+        },
+        {
+          // A trek with price options: the amount for all its people
           name: 'trip_amount',
           label: 'Trip amount for all people (₹, without GST)',
           type: 'number',
           min: 0,
           step: '0.01',
           required: true,
+          hidden: (values) => optionsOf(values).length === 0,
           hint: (values) => {
             const base = Number(values.trip_amount) || 0;
             const off = discountOf(values);
@@ -211,13 +246,7 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
             if (base > 0) parts.push(`+ GST ${gstPercent}% ${money(withGst(base) - base)}`);
             if (base > 0 && off > 0) parts.push(`− Coupon ${money(off)}`);
             if (base > 0) parts.push(`= Total ${money(totalOf(values))}`);
-            if (suggested(values)) parts.push(`Trip price × people: ${money(suggested(values))}`);
-            // A per-person price typed here by mistake (e.g. 3420 for 333 people)
-            const people = (Number(values.with_transport_people) || 0) + (Number(values.without_transport_people) || 0)
-              + optionsOf(values).reduce((sum, o) => sum + optionPeople(values, o), 0);
-            if (base > 0 && people > 1 && suggested(values) > base * 2) {
-              parts.push(`⚠ This is the total for all ${people} people, not per person (${money(base)} × ${people} = ${money(base * people)})`);
-            }
+            if (suggested(values)) parts.push(`Ticket prices × people: ${money(suggested(values))}`);
             return parts.join(' · ');
           },
         },
@@ -253,7 +282,8 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
         const options = optionsOf(values);
         const body = options.length
           ? { ...values, ticket_options: options.map((o) => ({ id: o.id, people: optionPeople(values, o) })).filter((t) => t.people > 0) }
-          : values;
+          : { ...values, trip_amount: baseOf(values) }; // price per person × people
+        delete body.price_per_person;
         const { data } = await api('/bookings', { method: 'POST', body });
         toast('Booking created');
         onSaved?.(data.id);
@@ -559,6 +589,12 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
 
   if (!booking) return null;
 
+  // Edit: price per person (without GST); the total is price × people + GST − coupon
+  const editPeople = Math.max(1, Number(booking.people) || 1);
+  const editTripAmount = (Number(booking.amount) + (Number(booking.discount_amount) || 0)) / (1 + Number(lookups?.gstPercent ?? 5) / 100);
+  const editPerPerson = Math.round((editTripAmount / editPeople) * 100) / 100;
+  const editBaseOf = (values) => Math.round((Number(values.price_per_person) || 0) * editPeople * 100) / 100;
+
   const rows = [
     ['Customer', booking.customer_name],
     ['Phone', booking.customer_phone],
@@ -801,7 +837,7 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
       {editing && (
         <FormModal
           title={`Edit ${booking.booking_ref}`}
-          initial={{ ...booking, trip_amount: Math.round(((Number(booking.amount) + (Number(booking.discount_amount) || 0)) / (1 + Number(lookups?.gstPercent ?? 5) / 100)) * 100) / 100 }}
+          initial={{ ...booking, price_per_person: editPerPerson }}
           fields={[
             {
               name: 'pickup_point_id',
@@ -812,13 +848,14 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
                 .map((p) => ({ value: p.id, label: p.name })),
             },
             {
-              name: 'trip_amount', label: 'Trip amount (₹, without GST)', type: 'number', min: 0, step: '0.01',
+              name: 'price_per_person', label: `Price per person (₹, without GST) · ${editPeople} people`, type: 'number', min: 0, step: '0.01',
               hint: (values) => {
                 const g = Number(lookups?.gstPercent ?? 5);
                 const off = Number(booking.discount_amount) || 0;
-                const total = Math.round((Number(values.trip_amount || 0) * (1 + g / 100) - off) * 100) / 100;
+                const base = editBaseOf(values);
+                const total = Math.round((base * (1 + g / 100) - off) * 100) / 100;
                 const coupon = off > 0 ? ` − Coupon ${booking.coupon_code} ${money(off)}` : '';
-                return `+ GST ${g}%${coupon} = Total ${money(total)} · Already paid: ${money(booking.amount_paid)}`;
+                return `× ${editPeople} people = ${money(base)} + GST ${g}%${coupon} = Total ${money(total)} · Already paid: ${money(booking.amount_paid)}`;
               },
             },
             soldByField(lookups, booking),
@@ -830,7 +867,8 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
               method: 'PATCH',
               body: {
                 pickup_point_id: values.pickup_point_id,
-                trip_amount: values.trip_amount,
+                // Only when the price was changed (an unchanged rounded price would move the total by paise)
+                trip_amount: String(values.price_per_person) === String(editPerPerson) ? '' : editBaseOf(values),
                 notes: values.notes,
                 sold_by: values.sold_by ?? '',
               },
