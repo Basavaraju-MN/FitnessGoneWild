@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 
 import { useApi } from '../api';
+import { useAdmin } from '../context';
+import { exportBookingsExcel } from '../exportBookingsExcel';
 import { date, dateTime, label, money } from '../format';
 import DataTable from '../components/DataTable';
 import { PageHead, Pill, Stats } from '../components/ui';
@@ -80,6 +82,12 @@ export default function Bookings() {
   // All bookings, or only online (website) / offline (admin) ones
   const [via, setVia] = useState('all');
   const invoice = useInvoiceActions();
+  const { lookups } = useAdmin();
+  // Excel file name / title: what the list shows, e.g. "Bookings Online Balance due"
+  const excelTitle = ['Bookings',
+    via === 'online' ? 'Online' : via === 'offline' ? 'Offline' : '',
+    { active: 'Active', balance: 'Balance due', cancelled: 'Cancelled', all: 'All' }[filter]]
+    .filter(Boolean).join(' ');
 
   const rows = useMemo(() => {
     const list = (data || []).filter((b) => via === 'all' || (via === 'online') === isOnlineBooking(b));
@@ -112,7 +120,7 @@ export default function Bookings() {
         rows={rows}
         loading={loading}
         error={error}
-        exportName="fgw-bookings.csv"
+        exportExcel={(list) => exportBookingsExcel(list, { gstPercent: lookups?.gstPercent ?? 5, title: excelTitle })}
         searchPlaceholder="Search bookings…"
         initialSort={{ key: 'booked_at', dir: 'desc' }}
         actions={

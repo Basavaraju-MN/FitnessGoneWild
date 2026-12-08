@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 190">
+  <defs>
+    <linearGradient id="velvet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff3b3b"/>
+      <stop offset=".55" stop-color="#d9141f"/>
+      <stop offset="1" stop-color="#9e0b14"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#b30d18"/>
+      <stop offset="1" stop-color="#e8212b"/>
+    </linearGradient>
+    <radialGradient id="fur" cx=".45" cy=".35" r=".75">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".7" stop-color="#f4f1ec"/>
+      <stop offset="1" stop-color="#dcd6cc"/>
+    </radialGradient>
+    <radialGradient id="pom" cx=".4" cy=".35" r=".7">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".75" stop-color="#f1ede6"/>
+      <stop offset="1" stop-color="#d6cfc3"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd76a"/>
+      <stop offset="1" stop-color="#c98a12"/>
+    </linearGradient>
+  </defs>
+
+  <!-- red body: crown on the right, the tip drooping down to the left -->
+  <path d="M196 112 C200 66 170 22 120 16 C78 11 44 32 30 70 C22 92 22 116 30 140 C34 118 44 98 60 86 C70 108 86 124 104 132 Z" fill="url(#velvet)"/>
+  <!-- the fold where the tip bends over -->
+  <path d="M60 86 C50 64 64 40 92 34 C76 50 70 68 76 92 Z" fill="url(#fold)" opacity=".75"/>
+  <path d="M120 22 C150 28 176 52 184 86" fill="none" stroke="#ff6a6a" stroke-width="4" stroke-linecap="round" opacity=".45"/>
+
+  <!-- fluffy white brim (wavy edge) -->
+  <path d="M92 128 C88 116 96 104 108 102 C112 94 124 92 132 96 C138 88 152 88 158 94 C166 88 180 90 184 98 C194 96 206 104 206 116 C214 122 214 138 206 144 C208 156 198 166 186 164 C180 172 166 174 158 168 C150 176 134 176 126 168 C116 174 102 170 98 160 C86 158 80 146 86 138 C82 134 84 128 92 128 Z" fill="url(#fur)"/>
+  <path d="M104 140 C130 150 170 152 198 140" fill="none" stroke="#e2dcd2" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- gold snowflake on the brim -->
+  <g transform="translate(150 132)" stroke="url(#gold)" stroke-width="3.2" stroke-linecap="round" fill="none">
+    <path d="M0 -13 V13 M-11.3 -6.5 L11.3 6.5 M-11.3 6.5 L11.3 -6.5"/>
+    <path d="M-3.5 -9.5 L0 -6 L3.5 -9.5 M-3.5 9.5 L0 6 L3.5 9.5" stroke-width="2.2"/>
+    <circle r="2.6" fill="#ffd76a" stroke="none"/>
+  </g>
+
+  <!-- holly leaf and berry on top of the brim -->
+  <path d="M176 100 C182 90 194 88 202 94 C198 96 197 100 200 104 C192 106 184 106 176 100 Z" fill="#2e9e44"/>
+  <path d="M178 100 C186 98 194 96 200 95" stroke="#1d6e2e" stroke-width="1.4" fill="none"/>
+  <circle cx="176" cy="96" r="5.5" fill="#e3202b"/>
+  <circle cx="174.5" cy="94.5" r="1.6" fill="#ff9a9a"/>
+
+  <!-- pom-pom at the tip -->
+  <circle cx="34" cy="150" r="27" fill="url(#pom)"/>
+  <path d="M16 140 C20 132 28 128 36 129 M20 160 C26 168 40 170 48 162" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".9"/>
+</svg>

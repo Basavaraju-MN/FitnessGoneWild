@@ -18,6 +18,7 @@ const CACHED_PATHS = new Set([
   '/hero',
   '/about',
   '/why-us',
+  '/festive',
   '/faq',
   '/pickup-points',
   '/trek-dates', // also cleared when a booking takes seats (bookingDbops)

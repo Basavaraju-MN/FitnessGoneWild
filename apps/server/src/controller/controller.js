@@ -156,6 +156,12 @@ exports.getWhyUs = async (req, res) => {
   }
 };
 
+// Festive effects switch for the website: { mode: 'auto' | 'christmas' | 'newyear' | 'off' }
+exports.getFestive = async (req, res) => {
+  const mode = await require('../components/festive').getFestiveMode().catch(() => 'auto');
+  return res.status(200).json({ success: true, data: { mode } });
+};
+
 exports.getFaq = async (req, res) => {
   try {
     const result = await component.getFaq();

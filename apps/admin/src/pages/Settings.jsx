@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 
 import { api, useApi } from '../api';
 import { PageHead, useToast } from '../components/ui';
+import FestiveSwitch from '../components/FestiveSwitch';
+
+// Settings shown with their own control (not in the general list)
+const OWN_CONTROL = ['festive_mode'];
 
 export default function Settings() {
   const toast = useToast();
@@ -19,7 +23,9 @@ export default function Settings() {
     event.preventDefault();
     setSaving(true);
     try {
-      await api('/settings', { method: 'PUT', body: { settings: values } });
+      // The festive switch saves on its own
+      const general = Object.fromEntries(Object.entries(values).filter(([key]) => !OWN_CONTROL.includes(key)));
+      await api('/settings', { method: 'PUT', body: { settings: general } });
       toast('Settings saved');
       reload();
     } catch (err) {
@@ -37,11 +43,15 @@ export default function Settings() {
       {loading && !data && <div className="loading">Loading…</div>}
 
       {data && (
+        <FestiveSwitch value={data.find((s) => s.setting_key === 'festive_mode')?.setting_value} onSaved={reload} />
+      )}
+
+      {data && (
         <div className="card">
           <div className="cardhead"><h2>General Settings</h2></div>
           <form className="form" onSubmit={save}>
             {data.length === 0 && <p className="muted full">No settings yet. Run admin_portal.sql to add the defaults.</p>}
-            {data.map((setting) => (
+            {data.filter((s) => !OWN_CONTROL.includes(s.setting_key)).map((setting) => (
               <div className="field" key={setting.setting_key}>
                 <label htmlFor={setting.setting_key}>{setting.label}</label>
                 <input

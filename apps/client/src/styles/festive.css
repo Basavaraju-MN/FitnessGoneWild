@@ -1,0 +1,190 @@
+/* Christmas / New Year touch (components/common/Festive.jsx) */
+
+/* Over the page, never in the way of a click; under the contact buttons */
+.festive-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 55;
+}
+
+.festive-greeting {
+  position: fixed;
+  left: 18px;
+  bottom: 22px;
+  z-index: 58;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 330px;
+  padding: 14px 40px 14px 14px;
+  border-radius: 16px;
+  background: var(--forest, #123f35);
+  color: #fff;
+  box-shadow: 0 18px 40px rgba(9, 46, 40, .28);
+  border: 1px solid rgba(255, 255, 255, .14);
+  animation: festive-in .5s ease both;
+}
+.festive-greeting.newyear { background: linear-gradient(135deg, #092e28, #123f35 60%, #2a4f2a); }
+.festive-icon { font-size: 1.9rem; line-height: 1; }
+.festive-greeting strong {
+  display: block;
+  font-family: var(--display);
+  font-size: 1.35rem;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  line-height: 1.1;
+  color: var(--amber-light, #ffad4d);
+}
+.festive-greeting p { margin: 4px 0 6px; font-size: .86rem; color: #dce7e2; line-height: 1.4; }
+.festive-greeting a { font-size: .85rem; font-weight: 700; color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.festive-greeting a:hover { color: var(--amber-light, #ffad4d); }
+.festive-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .1);
+  color: #fff;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.festive-close:hover { background: rgba(255, 255, 255, .22); transform: none; box-shadow: none; }
+
+@keyframes festive-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Phones: a slimmer card, clear of the contact buttons on the right */
+@media (max-width: 620px) {
+  .festive-greeting { left: 12px; right: 84px; bottom: 16px; max-width: none; padding: 11px 36px 11px 11px; gap: 10px; }
+  .festive-icon { font-size: 1.5rem; }
+  .festive-greeting strong { font-size: 1.15rem; }
+  .festive-greeting p { font-size: .8rem; margin: 2px 0 4px; }
+}
+
+/* Trek page: above its booking bar, like the contact buttons */
+body:has(.trek-details-action-bar) .festive-greeting { bottom: calc(var(--trek-action-bar-h, 76px) + 14px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .festive-greeting { animation: none; }
+}
+
+/* ---------- Lights under the header (both seasons) ---------- */
+.festive-lights {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: calc(var(--site-header-h, 94px) - 7px);
+  z-index: 56;
+  height: 22px;
+  display: flex;
+  justify-content: space-between;
+  padding: 0 6px;
+  pointer-events: none;
+  overflow: hidden;
+  /* the wire: a gentle wave from bulb to bulb */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='14'%3E%3Cpath d='M0 3 Q23 13 46 3' fill='none' stroke='%23264d43' stroke-width='1.4'/%3E%3C/svg%3E") repeat-x 0 0 / 46px 14px;
+}
+.festive-lights .bulb {
+  position: relative;
+  width: 8px;
+  height: 12px;
+  margin-top: 6px;
+  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+  animation: festive-twinkle 2.2s ease-in-out infinite;
+}
+.festive-lights .bulb::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: #3b5a51;
+}
+.festive-lights .bulb:nth-child(even) { margin-top: 9px; }
+.bulb.red, .tree-light.red { --glow: #ff4d5e; }
+.bulb.gold, .tree-light.gold { --glow: #ffc53d; }
+.bulb.green, .tree-light.green { --glow: #3ddc84; }
+.bulb.blue, .tree-light.blue { --glow: #4cc9f0; }
+.festive-lights .bulb { background: var(--glow); box-shadow: 0 0 8px 1px var(--glow); }
+@keyframes festive-twinkle {
+  0%, 100% { opacity: 1; filter: none; }
+  50% { opacity: .45; filter: saturate(.6); }
+}
+
+/* ---------- Santa hat on the logo (Christmas) ---------- */
+.festive-christmas .brand { position: relative; }
+.festive-christmas .brand::after {
+  content: '';
+  position: absolute;
+  /* close to the logo, at its top left (the logo itself stays clear), tilted */
+  top: -2px;
+  left: 18px;
+  width: 44px;
+  height: 38px;
+  transform: rotate(-18deg);
+  pointer-events: none;
+  background: url('/images/festive/santa-hat.svg') no-repeat center / contain;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .22));
+}
+@media (max-width: 820px) {
+  .festive-christmas .brand::after { top: -1px; left: 10px; width: 34px; height: 29px; }
+}
+
+/* ---------- Christmas tree next to the greeting ---------- */
+.festive-corner {
+  position: fixed;
+  left: 18px;
+  bottom: 22px;
+  z-index: 58;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+.festive-corner .festive-greeting { position: relative; left: auto; bottom: auto; }
+.festive-tree { width: 84px; height: 101px; flex: 0 0 auto; filter: drop-shadow(0 8px 14px rgba(9, 46, 40, .3)); animation: festive-in .5s ease both; }
+.tree-body { fill: #1f6b46; stroke: #164f34; stroke-width: 1.5; stroke-linejoin: round; }
+.tree-trunk { fill: #7a4a26; }
+.tree-garland { fill: none; stroke: #ffd166; stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 1 4; }
+.tree-star { fill: #ffc53d; stroke: #e09b00; stroke-width: 1; }
+.tree-light { fill: var(--glow); animation: festive-twinkle 1.8s ease-in-out infinite; }
+/* Christmas: the card has the tree, so no emoji in it */
+.festive-corner.christmas .festive-icon { display: none; }
+
+/* New Year countdown (31 December) */
+.festive-countdown {
+  font-family: var(--display);
+  font-size: 1.9rem !important;
+  letter-spacing: .06em;
+  color: #fff !important;
+  line-height: 1.1;
+  margin: 2px 0 6px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fireworks over everything (except clicks) */
+.festive-canvas.fireworks { z-index: 57; }
+
+/* Phones: no tree (keeps the page clear), the card with its emoji */
+@media (max-width: 620px) {
+  .festive-corner { left: 12px; right: 84px; bottom: 16px; }
+  .festive-corner .festive-greeting { right: auto; flex: 1; }
+  .festive-tree { display: none; }
+  .festive-corner.christmas .festive-icon { display: block; }
+  .festive-countdown { font-size: 1.5rem !important; }
+}
+body:has(.trek-details-action-bar) .festive-corner { bottom: calc(var(--trek-action-bar-h, 76px) + 14px); }
+body:has(.trek-details-action-bar) .festive-corner .festive-greeting { bottom: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  .festive-lights .bulb, .tree-light { animation: none; }
+}
