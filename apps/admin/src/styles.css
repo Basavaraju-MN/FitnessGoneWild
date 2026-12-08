@@ -1319,3 +1319,15 @@ button.avatar:hover { background: var(--cp-brand-blue-90); }
   :root:not([data-theme="light"]) .commission-badge.pending { color: #fbbf24; }
   :root:not([data-theme="light"]) .commission-badge.paid { color: #4ade80; }
 }
+
+/* Settings → Festive effects switch */
+.festive-switch { margin-bottom: 18px; }
+.festive-switch-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 0 18px 18px; }
+.festive-switch-option { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--cp-card); color: var(--ink); text-align: left; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.festive-switch-option:hover:not(:disabled) { border-color: #4681db; }
+.festive-switch-option.on { border-color: #4681db; box-shadow: 0 0 0 3px rgba(70, 129, 219, .18); background: rgba(70, 129, 219, .08); }
+.festive-switch-option.on b::after { content: ' ✓'; color: #4681db; }
+.festive-switch-icon { font-size: 1.5rem; line-height: 1; }
+.festive-switch-option b { font-size: 15px; }
+.festive-switch-option small { font-size: 12px; color: var(--muted); line-height: 1.35; }
+@media (max-width: 900px) { .festive-switch-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

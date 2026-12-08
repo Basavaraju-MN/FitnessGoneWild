@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import Home from './pages/Home';
@@ -6,6 +6,10 @@ import Home from './pages/Home';
 const About = lazy(() => import('./pages/About'));
 const PaymentOptions = lazy(() => import('./pages/PaymentOptions'));
 const PaymentResult = lazy(() => import('./pages/PaymentResult'));
+// Christmas / New Year effect: downloaded only in the festive weeks
+const Festive = lazy(() => import('./components/common/Festive'));
+import { festiveSeasonFor } from './utils/festiveSeason';
+import { API_BASE_URL } from './api/treks';
 import { trackContact } from './utils/metaPixel';
 import Placeholder from './pages/Placeholder';
 import { PlacesProvider } from './context/PlacesContext';
@@ -86,12 +90,45 @@ function MetaPixelPageViews() {
   return null;
 }
 
+// Christmas / New Year decorations: on, off or by the dates as set in the
+// admin (Settings → Festive effects). Starts a moment after the page has
+// loaded, so it never slows the first view (photos, text) down
+function FestiveTouch() {
+  const [season, setSeason] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    let timer;
+    // After the page has loaded: ask the admin's switch (Settings → Festive
+    // effects), then show the season it says (or the dates, on Auto)
+    const start = () => {
+      timer = window.setTimeout(async () => {
+        let mode = 'auto';
+        try {
+          const response = await fetch(`${API_BASE_URL}/festive`);
+          if (response.ok) mode = (await response.json())?.data?.mode || 'auto';
+        } catch { /* no answer: by the dates */ }
+        if (!cancelled) setSeason(festiveSeasonFor(mode));
+      }, 200);
+    };
+    if (document.readyState === 'complete') start();
+    else window.addEventListener('load', start, { once: true });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('load', start);
+    };
+  }, []);
+  if (!season) return null;
+  return <Suspense fallback={null}><Festive season={season} /></Suspense>;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
      <PlacesProvider>
       <MetaPixelPageViews />
       <FloatingSocialDock />
+      <FestiveTouch />
       <Suspense fallback={null}>
       <Routes>
 

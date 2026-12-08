@@ -32,6 +32,9 @@ router.get('/why-us', controller.getWhyUs);
 
 router.get('/faq', controller.getFaq);
 
+// Christmas / New Year effects: on, off or by the dates (admin → Settings)
+router.get('/festive', controller.getFestive);
+
 router.get('/pickup-points', controller.getPickupPoints);
 
 // Booking dates of a trek (Trip Coordination), open or sold out

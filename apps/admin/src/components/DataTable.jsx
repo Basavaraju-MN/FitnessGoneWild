@@ -50,6 +50,7 @@ export default function DataTable({
   error,
   searchPlaceholder = 'Search…',
   exportName,
+  exportExcel, // optional: (shown rows) => Promise, an Excel file instead of the CSV
   actions,
   initialSort,
   emptyText = 'Nothing to show yet.',
@@ -62,6 +63,7 @@ export default function DataTable({
   const [sort, setSort] = useState(initialSort || null); // { key, dir: 'asc' | 'desc' }
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(initialPageSize);
+  const [exporting, setExporting] = useState(false);
 
   const visibleRows = useMemo(() => {
     let list = rows || [];
@@ -115,7 +117,7 @@ export default function DataTable({
 
   return (
     <div className="card">
-      {(title || exportName || actions || searchPlaceholder) && (
+      {(title || exportName || exportExcel || actions || searchPlaceholder) && (
         <div className="cardhead">
           <div>
             {title && <h2>{title}</h2>}
@@ -130,7 +132,20 @@ export default function DataTable({
                 onChange={(event) => setSearch(event.target.value)}
               />
             )}
-            {exportName && (
+            {exportExcel && (
+              <button
+                type="button"
+                className="btn alt"
+                disabled={!visibleRows.length || exporting}
+                onClick={async () => {
+                  setExporting(true);
+                  try { await exportExcel(visibleRows); } finally { setExporting(false); }
+                }}
+              >
+                {exporting ? 'Preparing…' : 'Export Excel'}
+              </button>
+            )}
+            {exportName && !exportExcel && (
               <button
                 type="button"
                 className="btn alt"
