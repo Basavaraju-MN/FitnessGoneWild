@@ -5,6 +5,7 @@ import CityPicker, { RegionPicker } from '../common/CityPicker';
 import TrekCard from './TrekCard';
 import { usePlaces } from '../../context/PlacesContext';
 import { trackContact } from '../../utils/metaPixel';
+import { whatsappUrl } from '../../utils/whatsapp';
 import '../../styles/places.css';
 
 import {
@@ -25,7 +26,6 @@ const listMemory = {
 let categoriesCache = null;
 const treksCache = new Map();
 
-const WHATSAPP = '918762350551';
 
 // Text a trek can be found by: name, short description, duration, region, cities
 const plain = (html) => String(html || '').replace(/<[^>]*>/g, ' ');
@@ -394,7 +394,7 @@ export default function TrekCategories({ onTrekSelect }) {
     const what = region ? `${region.name} trips` : 'treks';
     const from = city ? ` from ${city.name}` : '';
     const message = `Hi, please let me know when ${what}${from} open for booking.`;
-    window.open(`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+    window.open(whatsappUrl(message), '_blank', 'noopener,noreferrer');
   };
 
   if (categoryLoading) {

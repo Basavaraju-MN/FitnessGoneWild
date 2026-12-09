@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import RichText from '../common/RichText';
+import { whatsappUrl } from '../../utils/whatsapp';
 
-const WHATSAPP = '918762350551';
 
 // Plain words in a section, for "3 points" next to a closed heading
 const countItems = (html) => (String(html || '').match(/<li[\s>]/gi) || []).length;
@@ -23,7 +23,7 @@ export default function TrekTerms({ trek, terms }) {
 
   const ask = () => {
     const message = `Hi, I have a question about the terms for ${trek.name}.`;
-    window.open(`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+    window.open(whatsappUrl(message), '_blank', 'noopener,noreferrer');
   };
 
   return (

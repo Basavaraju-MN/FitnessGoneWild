@@ -16,7 +16,9 @@ const queries = {
   recentLead: `SELECT id FROM enquiries WHERE phone = ? AND source = 'whatsapp'
                AND received_at >= NOW() - INTERVAL ${LEAD_DAYS} DAY ORDER BY id DESC LIMIT 1`,
   findCustomer: 'SELECT id FROM customers WHERE phone = ? ORDER BY id DESC LIMIT 1',
-  trips: "SELECT id, name, slug FROM trips WHERE status = 'published'",
+  trips: "SELECT id, name, slug, search_names FROM trips WHERE status = 'published'",
+  // before the trip columns are added (admin-server tripSchema.js)
+  tripsOld: "SELECT id, name, slug FROM trips WHERE status = 'published'",
   create: `INSERT INTO enquiries (customer_id, trip_id, name, phone, people, note, status, source)
            VALUES (?, ?, ?, ?, 1, ?, 'new', 'whatsapp')`,
   setTraffic: 'UPDATE enquiries SET traffic_source = ?, traffic_campaign = ? WHERE id = ?',
@@ -52,17 +54,33 @@ function adSource(referral) {
   return { source: `${where} ${kind}`, campaign: campaign ? String(campaign).slice(0, 150) : null };
 }
 
-// The trek named in the message or the ad (longest name wins: "Kudremukh
-// Sunrise" before "Kudremukh"), or null
+// Words that do not tell treks apart ("Netravati Peak Trek" → "netravati")
+const COMMON = new Set(['trek', 'treks', 'trekking', 'peak', 'trip', 'tour', 'the', 'and', 'camp', 'camping', 'hike', 'hill', 'hills', 'day', 'days', 'night', 'from', 'bangalore', 'bengaluru', 'weekend', 'package', 'sunrise', 'sunset', 'falls', 'waterfall', 'beach']);
+
+// The names a trek is known by: its name, its address (slug), "Other names
+// people search" (admin) and its main word(s), e.g. "netravati"
+function tripNames(trip) {
+  const names = [trip.name, trip.slug && trip.slug.replace(/-/g, ' '), ...String(trip.search_names || '').split(',')]
+    .map((n) => String(n || '').toLowerCase().trim())
+    .filter((n) => n.length >= 4);
+  const core = String(trip.name || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !COMMON.has(w));
+  return [...new Set([...names, ...(core.length ? [core.join(' '), ...core.filter((w) => w.length >= 6)] : [])])];
+}
+
+// The trek named in the message or the ad (the longest matching name wins:
+// "Kudremukh Sunrise" before "Kudremukh"), or null
 async function findTrip(text) {
-  const haystack = String(text || '').toLowerCase();
+  const haystack = ` ${String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
   if (!haystack.trim()) return null;
-  const trips = (await executeQuery(queries.trips).catch(() => [])) || [];
-  const found = trips
-    .filter((t) => [t.name, t.slug && t.slug.replace(/-/g, ' ')]
-      .some((n) => n && n.length >= 4 && haystack.includes(String(n).toLowerCase())))
-    .sort((a, b) => b.name.length - a.name.length)[0];
-  return found?.id || null;
+  const trips = (await executeQuery(queries.trips).catch(() => executeQuery(queries.tripsOld).catch(() => []))) || [];
+  let best = null;
+  for (const trip of trips) {
+    for (const name of tripNames(trip)) {
+      const words = name.replace(/[^a-z0-9]+/g, ' ').trim();
+      if (words && haystack.includes(` ${words} `) && (!best || words.length > best.len)) best = { id: trip.id, len: words.length };
+    }
+  }
+  return best?.id || null;
 }
 
 async function saveTraffic(sql, id, { source, campaign }) {

@@ -188,3 +188,47 @@ body:has(.trek-details-action-bar) .festive-corner .festive-greeting { bottom: a
 @media (prefers-reduced-motion: reduce) {
   .festive-lights .bulb, .tree-light { animation: none; }
 }
+
+/* ---------- Christmas music button ---------- */
+.festive-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.festive-music {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .35);
+  background: rgba(255, 255, 255, .1);
+  color: #fff;
+  font-size: .8rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.festive-music:hover { background: rgba(255, 255, 255, .22); transform: none; box-shadow: none; }
+.festive-music.on { background: var(--amber, #f28c28); border-color: var(--amber, #f28c28); }
+.festive-music.round {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  align-self: flex-end;
+  margin-bottom: 4px;
+  background: var(--forest, #123f35);
+  border-color: rgba(255, 255, 255, .2);
+  font-size: 1.15rem;
+  box-shadow: 0 10px 22px rgba(9, 46, 40, .28);
+}
+.festive-music.round.on { background: var(--amber, #f28c28); }
+/* a tiny moving equaliser while it plays */
+.festive-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; margin-left: 4px; }
+.festive-eq b { width: 2px; background: currentColor; animation: festive-eq .8s ease-in-out infinite; }
+.festive-eq b:nth-child(2) { animation-delay: .2s; }
+.festive-eq b:nth-child(3) { animation-delay: .4s; }
+.festive-music.round .festive-eq { position: absolute; right: 7px; bottom: 7px; height: 8px; }
+.festive-music.round { position: relative; }
+@keyframes festive-eq { 0%, 100% { height: 3px; } 50% { height: 11px; } }
+/* phones: the tree is hidden, the round button stays */
+@media (max-width: 620px) {
+  .festive-corner.only-tree { right: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .festive-eq b { animation: none; height: 8px; } }
