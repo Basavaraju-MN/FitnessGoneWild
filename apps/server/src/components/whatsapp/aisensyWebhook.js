@@ -129,6 +129,10 @@ async function receiveWebhook(req, res) {
 
   try {
     const notification = JSON.parse(raw.toString('utf8') || '{}');
+    // Every delivery in the Render log (number shortened), to see that AiSensy sends
+    const m = notification.data?.message || notification.data?.contact || {};
+    const who = digits(m.phone_number);
+    console.log(`AiSensy webhook: ${notification.topic || 'no topic'} (attempt ${notification.delivery_attempt ?? 1})${who ? ` from …${who.slice(-4)}` : ''}${m.sender ? ` sender ${m.sender}` : ''}${m.message_type ? ` type ${m.message_type}` : ''}`);
     if (alreadySeen(notification.id)) return;
     await handle(notification);
   } catch (error) {
