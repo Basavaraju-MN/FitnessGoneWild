@@ -11,6 +11,7 @@ import useTrekImages, { FALLBACK_IMAGE } from '../../hooks/useTrekImages';
 import usePhotoRatio from '../../hooks/usePhotoRatio';
 import { MapPin } from 'lucide-react';
 import { fromLabel, usePlaces } from '../../context/PlacesContext';
+import { whatsappUrl } from '../../utils/whatsapp';
 import {
   getDisplayPrice,
   showsDifficulty,
@@ -166,7 +167,7 @@ export default function TrekCard({ trek, onClick }) {
       `Hi, I am interested in booking ${trek.name}.`;
 
     window.open(
-      `https://wa.me/918762350551?text=${encodeURIComponent(message)}`,
+      whatsappUrl(message),
       '_blank',
       'noopener,noreferrer'
     );

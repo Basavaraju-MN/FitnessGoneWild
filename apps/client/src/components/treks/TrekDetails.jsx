@@ -23,6 +23,7 @@ import {
 import { API_BASE_URL, getDownloadFileName, getTripTerms } from '../../api/treks';
 import { trackBrochureLead, trackViewTrip } from '../../utils/metaPixel';
 import { getTrafficSource } from '../../utils/trafficSource';
+import { whatsappUrl } from '../../utils/whatsapp';
 
 export default function TrekDetails({ trek, onBack }) {
   const [currentImage, setCurrentImage] = useState(0);
@@ -211,9 +212,7 @@ export default function TrekDetails({ trek, onBack }) {
       `Hi, I am interested in booking ${trek.name}.`;
 
     window.open(
-      `https://wa.me/918762350551?text=${encodeURIComponent(
-        message
-      )}`,
+      whatsappUrl(message),
       '_blank',
       'noopener,noreferrer'
     );

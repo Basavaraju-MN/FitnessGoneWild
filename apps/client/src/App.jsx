@@ -13,6 +13,7 @@ import { API_BASE_URL } from './api/treks';
 import { trackContact } from './utils/metaPixel';
 import Placeholder from './pages/Placeholder';
 import { PlacesProvider } from './context/PlacesContext';
+import { WHATSAPP_CHAT_URL, isOurWhatsApp } from './utils/whatsapp';
 
 import './styles/global.css';
 
@@ -45,7 +46,7 @@ function FloatingSocialDock() {
 
       <a
         className="floating-social-link whatsapp"
-        href="https://wa.me/918762350551"
+        href={WHATSAPP_CHAT_URL}
         target="_blank"
         rel="noreferrer"
         aria-label="WhatsApp"
@@ -80,7 +81,7 @@ function MetaPixelPageViews() {
       const link = event.target.closest?.('a[href]');
       if (!link) return;
       const href = link.getAttribute('href') || '';
-      if (href.includes('wa.me/918762350551')) trackContact('whatsapp');
+      if (isOurWhatsApp(href)) trackContact('whatsapp');
       else if (href.startsWith('tel:')) trackContact('phone');
     };
     document.addEventListener('click', onClick, true);

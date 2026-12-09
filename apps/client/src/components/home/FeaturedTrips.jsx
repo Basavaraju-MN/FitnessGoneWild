@@ -9,6 +9,7 @@ import usePhotoRatio from '../../hooks/usePhotoRatio';
 import '../../styles/trekcard.css';
 import { getDisplayPrice, showsDifficulty } from '../../utils/tripPricing';
 import { fromLabel, usePlaces } from '../../context/PlacesContext';
+import { whatsappUrl } from '../../utils/whatsapp';
 
 // Loaded when a visitor opens it, so the home page starts faster
 const BookingModal = lazy(() => import('../booking/BookingModal'));
@@ -175,7 +176,7 @@ export default function FeaturedTrips({ onTrekSelect }) {
     const message = `Hi, I want to enquire about ${trip.name}. Please share the trip details and availability.`;
 
     window.open(
-      `https://wa.me/918762350551?text=${encodeURIComponent(message)}`,
+      whatsappUrl(message),
       '_blank',
       'noopener,noreferrer'
     );

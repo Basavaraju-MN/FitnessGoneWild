@@ -6,13 +6,14 @@ import RichText from '../components/common/RichText';
 import { getAbout } from '../api/treks';
 import '../styles/about.css';
 import { sized, widthFor } from '../utils/photoSize';
+import { WHATSAPP_CHAT_URL } from '../utils/whatsapp';
 
 // About page (/about): our story, the founder, the team and what we stand
 // for. Everything (texts and photos) is edited in the admin → About Page.
 // Built from the home page's own parts (sections, headings, cards, stats
 // strip, contact block), so both pages look like one site.
 const FALLBACK_BANNER = '/images/hero1.jpg';
-const WHATSAPP = 'https://wa.me/918762350551';
+const WHATSAPP = WHATSAPP_CHAT_URL;
 
 const initials = (name) => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 

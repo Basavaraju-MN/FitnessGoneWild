@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { festivePreview, newYearMidnight, newYearNumber } from '../../utils/festiveSeason';
+import { createJingleMusic } from './festiveMusic';
 import '../../styles/festive.css';
 
 /*
@@ -285,6 +286,39 @@ function ChristmasTree() {
   );
 }
 
+/* ---------------- Christmas music (Jingle Bells) ---------------- */
+
+// The visitor paused the music: it stays off for them this season
+const musicOffKey = () => `fgw-festive-music-off-${newYearNumber()}`;
+function musicOff() {
+  try { return window.localStorage.getItem(musicOffKey()) === '1'; } catch { return false; }
+}
+function setMusicOff(off) {
+  try {
+    if (off) window.localStorage.setItem(musicOffKey(), '1');
+    else window.localStorage.removeItem(musicOffKey());
+  } catch { /* private mode */ }
+}
+
+function MusicToggle({ music, round = false }) {
+  if (!music) return null;
+  const label = music.playing ? 'Pause Christmas music' : 'Play Christmas music';
+  return (
+    <button
+      type="button"
+      className={`festive-music ${round ? 'round' : ''} ${music.playing ? 'on' : ''}`}
+      onClick={music.toggle}
+      aria-pressed={music.playing}
+      aria-label={label}
+      title={label}
+    >
+      <span aria-hidden="true">{music.playing ? '⏸' : '🎵'}</span>
+      {!round && (music.playing ? ' Pause music' : ' Play music')}
+      {music.playing && <i className="festive-eq" aria-hidden="true"><b /><b /><b /></i>}
+    </button>
+  );
+}
+
 /* ---------------- Greeting card (with countdown on 31 Dec) ---------------- */
 
 // Closed once: not shown again this season on this device
@@ -299,7 +333,7 @@ const countdownText = (ms) => {
   return `${two(Math.floor(s / 3600))}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}`;
 };
 
-function Greeting({ season, clock, onMidnight }) {
+function Greeting({ season, clock, onMidnight, music }) {
   const [open, setOpen] = useState(() => !wasClosed(season));
   const [, tick] = useState(0);
   const year = newYearNumber();
@@ -324,7 +358,7 @@ function Greeting({ season, clock, onMidnight }) {
   // Card closed: the Christmas tree stays (it is decoration, not a message)
   if (!open) {
     return season === 'christmas'
-      ? <div className="festive-corner christmas only-tree"><ChristmasTree /></div>
+      ? <div className="festive-corner christmas only-tree"><ChristmasTree /><MusicToggle music={music} round /></div>
       : null;
   }
   const close = () => {
@@ -356,7 +390,10 @@ function Greeting({ season, clock, onMidnight }) {
           {counting
             ? <p className="festive-countdown">{countdownText(left)}</p>
             : <p>{g.text}</p>}
-          <a href="/#trips" onClick={goToTrips}>{g.cta} →</a>
+          <div className="festive-actions">
+            <a href="/#trips" onClick={goToTrips}>{g.cta} →</a>
+            {season === 'christmas' && <MusicToggle music={music} />}
+          </div>
         </div>
         <button type="button" className="festive-close" onClick={close} aria-label="Close greeting">×</button>
       </aside>
@@ -387,6 +424,65 @@ export default function Festive({ season }) {
   const startFireworks = useCallback(() => { if (!calm) setFireworks(true); }, [calm]);
   const stopFireworks = useCallback(() => setFireworks(false), []);
 
+  // Christmas music: starts by itself — at once if the browser allows sound,
+  // otherwise at the visitor's first tap / click / key anywhere on the page
+  // (browsers never allow sound before that). A visitor who pressed Pause
+  // keeps it off (remembered on this device for the season).
+  const canPlay = season === 'christmas' && typeof window !== 'undefined' && Boolean(window.AudioContext || window.webkitAudioContext);
+  const player = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const getPlayer = () => {
+    if (!player.current) player.current = createJingleMusic();
+    return player.current;
+  };
+  const toggleMusic = useCallback(async () => {
+    const p = getPlayer();
+    if (!p) return;
+    if (p.playing) {
+      p.pause();
+      setMusicOff(true);
+    } else {
+      await p.play();
+      setMusicOff(false);
+    }
+    setPlaying(p.playing);
+  }, []);
+  useEffect(() => {
+    if (!canPlay || musicOff()) return undefined;
+    let done = false;
+    const gestures = ['pointerdown', 'keydown', 'touchend'];
+    const stopWaiting = () => gestures.forEach((g) => document.removeEventListener(g, onGesture, true));
+    const attempt = async () => {
+      if (done) return;
+      const p = getPlayer();
+      if (!p || p.playing) return;
+      if (await p.play()) {
+        done = true;
+        stopWaiting();
+        setPlaying(true);
+      }
+    };
+    // The music button itself toggles on its own (no double start / stop)
+    function onGesture(event) {
+      if (event.target?.closest?.('.festive-music')) return;
+      attempt();
+    }
+    gestures.forEach((g) => document.addEventListener(g, onGesture, true));
+    attempt();
+    return () => { done = true; stopWaiting(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canPlay]);
+  useEffect(() => {
+    const onVisibility = () => player.current?.background(document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      player.current?.close();
+      player.current = null;
+    };
+  }, []);
+  const music = canPlay ? { playing, toggle: toggleMusic } : null;
+
   // Santa hat on the logo (CSS, by a class on the page)
   useEffect(() => {
     const cls = `festive-${season}`;
@@ -399,7 +495,7 @@ export default function Festive({ season }) {
       <HeaderLights />
       {!calm && <FallingCanvas season={season} />}
       {fireworks && <Fireworks onDone={stopFireworks} />}
-      <Greeting season={season} clock={clock} onMidnight={startFireworks} />
+      <Greeting season={season} clock={clock} onMidnight={startFireworks} music={music} />
     </>
   );
 }

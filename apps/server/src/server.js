@@ -214,6 +214,9 @@ app.use(
 // signature is checked against WHATSAPP_APP_SECRET.
 app.get('/api/whatsapp/webhook', whatsappCloud.verifyWebhook);
 app.post('/api/whatsapp/webhook', express.raw({ type: '*/*', limit: '1mb' }), whatsappCloud.receiveWebhook);
+// AiSensy (our WhatsApp number): customers' messages become leads. Raw body:
+// its X-AiSensy-Signature is checked against AISENSY_WEBHOOK_SECRET.
+app.post('/api/aisensy/webhook', express.raw({ type: '*/*', limit: '1mb' }), require('./components/whatsapp/aisensyWebhook').receiveWebhook);
 
 const jsonParser = express.json({
   verify(req, res, buffer) {
