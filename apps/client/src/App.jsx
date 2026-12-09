@@ -96,6 +96,8 @@ function MetaPixelPageViews() {
 // loaded, so it never slows the first view (photos, text) down
 function FestiveTouch() {
   const [season, setSeason] = useState(null);
+  // Christmas music allowed (admin → Settings → Christmas music On / Off)
+  const [musicAllowed, setMusicAllowed] = useState(true);
   useEffect(() => {
     let cancelled = false;
     let timer;
@@ -104,11 +106,19 @@ function FestiveTouch() {
     const start = () => {
       timer = window.setTimeout(async () => {
         let mode = 'auto';
+        let music = 'on';
         try {
           const response = await fetch(`${API_BASE_URL}/festive`);
-          if (response.ok) mode = (await response.json())?.data?.mode || 'auto';
+          if (response.ok) {
+            const data = (await response.json())?.data || {};
+            mode = data.mode || 'auto';
+            music = data.music || 'on';
+          }
         } catch { /* no answer: by the dates */ }
-        if (!cancelled) setSeason(festiveSeasonFor(mode));
+        if (!cancelled) {
+          setMusicAllowed(music !== 'off');
+          setSeason(festiveSeasonFor(mode));
+        }
       }, 200);
     };
     if (document.readyState === 'complete') start();
@@ -120,7 +130,7 @@ function FestiveTouch() {
     };
   }, []);
   if (!season) return null;
-  return <Suspense fallback={null}><Festive season={season} /></Suspense>;
+  return <Suspense fallback={null}><Festive season={season} musicAllowed={musicAllowed} /></Suspense>;
 }
 
 export default function App() {

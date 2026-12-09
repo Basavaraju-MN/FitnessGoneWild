@@ -156,10 +156,11 @@ exports.getWhyUs = async (req, res) => {
   }
 };
 
-// Festive effects switch for the website: { mode: 'auto' | 'christmas' | 'newyear' | 'off' }
+// Festive effects switch for the website:
+// { mode: 'auto' | 'christmas' | 'newyear' | 'off', music: 'on' | 'off' }
 exports.getFestive = async (req, res) => {
-  const mode = await require('../components/festive').getFestiveMode().catch(() => 'auto');
-  return res.status(200).json({ success: true, data: { mode } });
+  const data = await require('../components/festive').getFestive().catch(() => ({ mode: 'auto', music: 'on' }));
+  return res.status(200).json({ success: true, data });
 };
 
 exports.getFaq = async (req, res) => {

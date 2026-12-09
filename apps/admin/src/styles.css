@@ -1331,3 +1331,13 @@ button.avatar:hover { background: var(--cp-brand-blue-90); }
 .festive-switch-option b { font-size: 15px; }
 .festive-switch-option small { font-size: 12px; color: var(--muted); line-height: 1.35; }
 @media (max-width: 900px) { .festive-switch-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Settings → Christmas music On / Off */
+.festive-music-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 18px 18px; padding: 14px; border: 1.5px solid var(--line); border-radius: 12px; }
+.festive-music-row b { display: block; font-size: 15px; }
+.festive-music-row small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.festive-toggle { position: relative; display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; width: 96px; height: 36px; padding: 0 12px 0 44px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--cp-card); color: var(--ink); cursor: pointer; transition: background .2s, border-color .2s; }
+.festive-toggle em { font-style: normal; font-weight: 700; font-size: 13px; }
+.festive-toggle-knob { position: absolute; left: 5px; top: 50%; width: 26px; height: 26px; border-radius: 50%; background: #9aa3af; transform: translateY(-50%); transition: left .2s, background .2s; }
+.festive-toggle.on { background: rgba(70, 129, 219, .14); border-color: #4681db; padding: 0 44px 0 14px; }
+.festive-toggle.on .festive-toggle-knob { left: calc(100% - 31px); background: #4681db; }
+.festive-toggle:disabled { opacity: .7; cursor: default; }

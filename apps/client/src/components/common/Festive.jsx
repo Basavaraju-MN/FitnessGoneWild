@@ -403,7 +403,7 @@ function Greeting({ season, clock, onMidnight, music }) {
 
 /* ---------------- All together ---------------- */
 
-export default function Festive({ season }) {
+export default function Festive({ season, musicAllowed = true }) {
   const calm = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   // ?festive=countdown: the clock is set to 15 s before midnight (to preview)
   const [clock] = useState(() => {
@@ -428,7 +428,7 @@ export default function Festive({ season }) {
   // otherwise at the visitor's first tap / click / key anywhere on the page
   // (browsers never allow sound before that). A visitor who pressed Pause
   // keeps it off (remembered on this device for the season).
-  const canPlay = season === 'christmas' && typeof window !== 'undefined' && Boolean(window.AudioContext || window.webkitAudioContext);
+  const canPlay = musicAllowed && season === 'christmas' && typeof window !== 'undefined' && Boolean(window.AudioContext || window.webkitAudioContext);
   const player = useRef(null);
   const [playing, setPlaying] = useState(false);
   const getPlayer = () => {

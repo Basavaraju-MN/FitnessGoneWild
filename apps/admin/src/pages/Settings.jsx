@@ -5,7 +5,7 @@ import { PageHead, useToast } from '../components/ui';
 import FestiveSwitch from '../components/FestiveSwitch';
 
 // Settings shown with their own control (not in the general list)
-const OWN_CONTROL = ['festive_mode'];
+const OWN_CONTROL = ['festive_mode', 'festive_music'];
 
 export default function Settings() {
   const toast = useToast();
@@ -43,7 +43,11 @@ export default function Settings() {
       {loading && !data && <div className="loading">Loading…</div>}
 
       {data && (
-        <FestiveSwitch value={data.find((s) => s.setting_key === 'festive_mode')?.setting_value} onSaved={reload} />
+        <FestiveSwitch
+          value={data.find((s) => s.setting_key === 'festive_mode')?.setting_value}
+          music={data.find((s) => s.setting_key === 'festive_music')?.setting_value}
+          onSaved={reload}
+        />
       )}
 
       {data && (

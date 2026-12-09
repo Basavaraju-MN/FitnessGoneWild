@@ -18,6 +18,9 @@ async function updateSettings(admin, settings) {
   if (settings[festive.KEY] !== undefined && !festive.MODES.includes(String(settings[festive.KEY]))) {
     throw badRequest('Festive effects: Auto, Christmas, New Year or Off');
   }
+  if (settings[festive.MUSIC_KEY] !== undefined && !festive.MUSIC.includes(String(settings[festive.MUSIC_KEY]))) {
+    throw badRequest('Christmas music: On or Off');
+  }
   for (const key of keys) {
     await dbops.updateSetting(key, String(settings[key] ?? '').slice(0, 500));
   }
