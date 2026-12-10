@@ -9,9 +9,40 @@ const GMAIL_APP_PASSWORD = process.env.GMAIL_APP_PASSWORD;
 // Who gets admin alerts; comma separated for several people
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
 
+// Brevo (brevo.com): emails over its web API (HTTPS). Render's free plan
+// blocks the email ports Gmail needs, so with BREVO_API_KEY set Brevo sends.
+//   BREVO_API_KEY  Brevo → SMTP & API → API keys
+//   MAIL_FROM      a sender verified in Brevo (Senders); default GMAIL_USER
+const BREVO_API_KEY = String(process.env.BREVO_API_KEY || '').trim();
+const MAIL_FROM = String(process.env.MAIL_FROM || GMAIL_USER || '').trim();
+
+// The same sendMail({ from, to, subject, text, html }) as nodemailer
+const brevo = {
+  async sendMail({ to, subject, text, html }) {
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        sender: { name: 'The Fitness Gone Wild', email: MAIL_FROM },
+        to: String(to || '').split(',').map((e) => e.trim()).filter(Boolean).map((email) => ({ email })),
+        subject,
+        textContent: text,
+        htmlContent: html,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      throw new Error(`Brevo ${response.status}: ${body.slice(0, 300)}`);
+    }
+    return response.json().catch(() => ({}));
+  },
+};
+
 let transporter = null;
 
 function getTransporter() {
+  if (BREVO_API_KEY && MAIL_FROM) return brevo;
   if (!GMAIL_USER || !GMAIL_APP_PASSWORD) return null;
 
   if (!transporter) {
@@ -39,7 +70,7 @@ async function sendBrochureDownloadAlert({ name, phone, email, tripName }) {
   const mailer = getTransporter();
 
   if (!mailer || !ADMIN_EMAIL) {
-    console.warn('Brochure alert email skipped: GMAIL_USER, GMAIL_APP_PASSWORD or ADMIN_EMAIL not set');
+    console.warn('Brochure alert email skipped: ADMIN_EMAIL, or BREVO_API_KEY (or GMAIL_USER + GMAIL_APP_PASSWORD), not set');
     return false;
   }
 
@@ -99,7 +130,7 @@ async function sendTripInterestAlert({ tripId, tripName, total }) {
   const mailer = getTransporter();
 
   if (!mailer || !ADMIN_EMAIL) {
-    console.warn('Interest alert email skipped: GMAIL_USER, GMAIL_APP_PASSWORD or ADMIN_EMAIL not set');
+    console.warn('Interest alert email skipped: ADMIN_EMAIL, or BREVO_API_KEY (or GMAIL_USER + GMAIL_APP_PASSWORD), not set');
     return false;
   }
 
@@ -166,7 +197,7 @@ async function sendBookingAlert(booking) {
   const mailer = getTransporter();
 
   if (!mailer || !ADMIN_EMAIL) {
-    console.warn('Booking alert email skipped: GMAIL_USER, GMAIL_APP_PASSWORD or ADMIN_EMAIL not set');
+    console.warn('Booking alert email skipped: ADMIN_EMAIL, or BREVO_API_KEY (or GMAIL_USER + GMAIL_APP_PASSWORD), not set');
     return false;
   }
 

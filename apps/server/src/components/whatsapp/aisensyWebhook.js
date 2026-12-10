@@ -133,6 +133,12 @@ async function receiveWebhook(req, res) {
     const m = notification.data?.message || notification.data?.contact || {};
     const who = digits(m.phone_number);
     console.log(`AiSensy webhook: ${notification.topic || 'no topic'} (attempt ${notification.delivery_attempt ?? 1})${who ? ` from …${who.slice(-4)}` : ''}${m.sender ? ` sender ${m.sender}` : ''}${m.message_type ? ` type ${m.message_type}` : ''}`);
+    // Agent / tag events (to match AiSensy sales people to admin users):
+    // the whole event, phone numbers shortened, so we can see what AiSensy sends
+    if (/^contact\.(chat|tag|attribute)\./.test(String(notification.topic || ''))) {
+      const shown = JSON.stringify(notification).replace(/\d{6,}(\d{4})/g, '…$1').slice(0, 3000);
+      console.log(`AiSensy webhook detail: ${shown}`);
+    }
     if (alreadySeen(notification.id)) return;
     await handle(notification);
   } catch (error) {
