@@ -33,6 +33,8 @@ function createAdminRouter() {
   require('./components/package/tripSchema').ensureSchema().catch((error) => console.error('Trip columns:', error?.message || error));
   // Settings row for the website's festive effects (Settings → Festive effects)
   require('../server/src/components/festive').ensureSetting().catch((error) => console.error('Festive setting:', error?.message || error));
+  // Our GST number (GSTIN) on invoices: Settings → GST number
+  require('../server/src/components/invoice/invoice').ensureGstNumber().catch((error) => console.error('GST number setting:', error?.message || error));
   // Guide commissions: referral columns and guide_payouts
   require('./components/commission/commissionManager').ensureSchema().catch((error) => console.error('Guide commissions tables:', error?.message || error));
   // Co-travellers of a booking (booking_travellers)

@@ -26,7 +26,11 @@ const queries = {
   tickets: 'SELECT label, price, people FROM booking_ticket_options WHERE booking_id = ? ORDER BY id',
   // Coupon used (columns added by coupons.sql; none before it has run)
   coupon: 'SELECT coupon_code, discount_amount FROM bookings WHERE id = ? AND coupon_code IS NOT NULL AND discount_amount > 0',
-  settings: "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('business_name','contact_phone','contact_email','business_address','gst_percent')",
+  settings: "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('business_name','contact_phone','contact_email','business_address','gst_percent','gst_number')",
+  // Our GSTIN on the invoice (Settings → GST number); the row is added once
+  addGstNumber: `INSERT INTO settings (setting_key, setting_value, label)
+                 SELECT 'gst_number', ?, 'GST number (GSTIN) on invoices'
+                 WHERE NOT EXISTS (SELECT 1 FROM settings WHERE setting_key = 'gst_number')`,
 };
 
 // The website's own logo (served by this same server)
@@ -149,6 +153,7 @@ function renderInvoice({ booking: b, payments, refunds, settings }) {
         <strong style="color:#fff">${esc(settings.business_name || 'The Fitness Gone Wild')}</strong><br>
         ${esc(settings.business_address || '')}<br>
         ${esc(settings.contact_phone || '')}${settings.contact_email ? ` · ${esc(settings.contact_email)}` : ''}
+        ${settings.gst_number ? `<br><strong style="color:#fff">GSTIN: ${esc(settings.gst_number)}</strong>` : ''}
       </div>
     </div>
     <div class="doc">
@@ -258,4 +263,8 @@ async function invoicePdfPage(req, res) {
   }
 }
 
-module.exports = { invoicePage, invoicePdfPage, loadInvoiceByBookingId, buildInvoicePdf, pdfFileName };
+// Our GSTIN, added to the settings once (existing databases do not have it)
+const GST_NUMBER = '29BKLPK5475P1Z4';
+const ensureGstNumber = () => executeQuery(queries.addGstNumber, [GST_NUMBER]);
+
+module.exports = { ensureGstNumber, invoicePage, invoicePdfPage, loadInvoiceByBookingId, buildInvoicePdf, pdfFileName };

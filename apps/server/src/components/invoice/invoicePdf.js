@@ -58,6 +58,9 @@ function buildInvoicePdf({ booking: b, payments, refunds, settings, invoiceNo })
     doc.font('regular').fontSize(9).fillColor('#C9DAD4')
       .text(settings.business_address || '', left + 110, 48)
       .text([settings.contact_phone, settings.contact_email].filter(Boolean).join('  ·  '), left + 110, 62);
+    if (settings.gst_number) {
+      doc.font('bold').fontSize(9).fillColor('#FFFFFF').text(`GSTIN: ${settings.gst_number}`, left + 110, 76);
+    }
 
     doc.font('bold').fontSize(22).fillColor('#FFFFFF').text('INVOICE', left, 26, { width, align: 'right' });
     doc.font('regular').fontSize(9).fillColor('#C9DAD4')
