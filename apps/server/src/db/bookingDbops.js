@@ -1,5 +1,6 @@
 const { executeQuery } = require('./connection');
-const { sendBookingAlert } = require('../utils/mail');
+const crypto = require('crypto');
+const { sendBookingAlert, sendBookingConfirmation } = require('../utils/mail');
 
 const queries = {
   // Scheduled departures match on trip + start date; custom trips also on end date
@@ -22,6 +23,9 @@ const queries = {
   // merchant_order_id is UNIQUE, so the same payment is booked only once
   createBooking: `INSERT INTO bookings (booking_ref, departure_id, customer_id, trip_id, pickup_point_id, people, with_transport_people, without_transport_people, travel_mode, trek_start_date, trek_end_date, trip_days, is_custom_trip, amount, amount_paid, advance_amount, balance_amount, payment_type, status, payment_status, merchant_order_id, payment_transaction_id, phonepe_order_id, payment_method, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, NOW())`,
   getBookingRef: `SELECT booking_ref FROM bookings WHERE id = ?`,
+  // Private invoice link (thefitnessgonewild.in/invoice/<token>): made once
+  setInvoiceToken: 'UPDATE bookings SET invoice_token = ? WHERE id = ? AND invoice_token IS NULL',
+  getInvoiceToken: 'SELECT booking_ref, invoice_token FROM bookings WHERE id = ?',
   // Where the customer came from (Instagram ad, Google, ...): traffic_source.sql
   setBookingTrafficSource: `UPDATE bookings SET traffic_source = ?, traffic_campaign = ? WHERE id = ?`,
   // Readable reference from the row id, e.g. TFGW-2026-0042. Given once (the
@@ -244,9 +248,21 @@ async function recordBooking(transaction) {
   await require('../components/trip/tripCode').ensureTripCode(departureId)
     .catch((error) => console.error('Trip code failed:', error?.message || error));
 
-  // Save the invoice PDF in the background (never holds up the booking)
-  require('../components/invoice/invoiceStore').ensureInvoice(bookingId)
-    .catch((error) => console.error('Invoice save failed:', error?.message || error));
+  // Save the invoice PDF and email the customer their confirmation with it
+  // (CC the business inbox), in the background: never holds up the booking
+  emailCustomerConfirmation(bookingId, {
+    to: String(details.customerEmail || '').trim(),
+    name: details.customerName,
+    tripName: details.trekName,
+    startDate,
+    endDate,
+    people,
+    pickupLocation: details.pickupLocation,
+    tripTotal,
+    amountPaid,
+    balance,
+    isAdvance,
+  }).catch((error) => console.error('Invoice / confirmation email failed:', error?.message || error));
 
   // Email the admin in the background (the admin bell picks it up too)
   executeQuery(queries.getBookingRef, [bookingId])
@@ -278,6 +294,28 @@ async function recordBooking(transaction) {
   return bookingId;
 }
 
+// The invoice (saved PDF) and the customer's confirmation email with it.
+// The invoice link uses the booking's private token (made here if needed).
+async function emailCustomerConfirmation(bookingId, info) {
+  const invoiceStore = require('../components/invoice/invoiceStore');
+  const saved = await invoiceStore.getInvoicePdf(bookingId);
+  if (!info.to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(info.to)) return; // no (valid) email given
+
+  await executeQuery(queries.setInvoiceToken, [crypto.randomBytes(18).toString('base64url'), bookingId]);
+  const [row] = await executeQuery(queries.getInvoiceToken, [bookingId]);
+  const site = String(process.env.PUBLIC_SITE_URL || 'https://thefitnessgonewild.in').replace(/\/+$/, '');
+
+  const sent = await sendBookingConfirmation({
+    ...info,
+    bookingRef: row?.booking_ref,
+    invoiceUrl: row?.invoice_token ? `${site}/invoice/${row.invoice_token}` : null,
+    pdf: saved?.pdf || null,
+    pdfName: saved?.fileName,
+  });
+  if (sent && saved?.row?.id) await invoiceStore.markSent(saved.row.id).catch(() => {});
+}
+
 module.exports = {
   recordBooking,
+  emailCustomerConfirmation,
 };
