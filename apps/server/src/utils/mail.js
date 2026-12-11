@@ -16,18 +16,27 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
 const BREVO_API_KEY = String(process.env.BREVO_API_KEY || '').trim();
 const MAIL_FROM = String(process.env.MAIL_FROM || GMAIL_USER || '').trim();
 
-// The same sendMail({ from, to, subject, text, html }) as nodemailer
+const addresses = (list) => String(list || '').split(',').map((e) => e.trim()).filter(Boolean).map((email) => ({ email }));
+
+// The same sendMail({ from, to, cc, replyTo, subject, text, html, attachments }) as nodemailer
+// (attachments: [{ filename, content: Buffer }])
 const brevo = {
-  async sendMail({ to, subject, text, html }) {
+  async sendMail({ to, cc, replyTo, subject, text, html, attachments }) {
+    const ccList = addresses(cc);
     const response = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: { 'api-key': BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({
         sender: { name: 'The Fitness Gone Wild', email: MAIL_FROM },
-        to: String(to || '').split(',').map((e) => e.trim()).filter(Boolean).map((email) => ({ email })),
+        to: addresses(to),
+        ...(ccList.length ? { cc: ccList } : {}),
+        ...(replyTo ? { replyTo: { email: replyTo } } : {}),
         subject,
         textContent: text,
         htmlContent: html,
+        ...(attachments?.length ? {
+          attachment: attachments.map((a) => ({ name: a.filename, content: Buffer.from(a.content).toString('base64') })),
+        } : {}),
       }),
       signal: AbortSignal.timeout(15000),
     });
@@ -267,7 +276,87 @@ async function sendBookingAlert(booking) {
   }
 }
 
+/**
+ * Booking confirmation to the customer after a paid website booking, with
+ * the invoice PDF attached; ADMIN_EMAIL (the business inbox) gets a copy (CC).
+ * Returns false (and logs why) instead of throwing; never affects the booking.
+ */
+async function sendBookingConfirmation({
+  to, name, bookingRef, tripName, startDate, endDate, people, pickupLocation,
+  tripTotal, amountPaid, balance, isAdvance, invoiceUrl, pdf, pdfName,
+}) {
+  const mailer = getTransporter();
+  if (!mailer) {
+    console.warn('Booking confirmation skipped: BREVO_API_KEY (or GMAIL_USER + GMAIL_APP_PASSWORD) not set');
+    return false;
+  }
+  if (!to) return false; // no email given at booking
+
+  const dates = endDate && endDate !== startDate
+    ? `${shortDate(startDate)} → ${shortDate(endDate)}`
+    : shortDate(startDate);
+  const rows = [
+    ['Booking ID', bookingRef || '—'],
+    ['Trek', tripName || '—'],
+    ['Dates', dates],
+    ['People', String(people)],
+    ['Pickup', pickupLocation || '—'],
+    ['Trip total', `${rupees(tripTotal)} (incl. GST)`],
+    ['Paid', rupees(amountPaid)],
+    ...(isAdvance && balance > 0 ? [['Balance due', rupees(balance)]] : []),
+  ];
+
+  try {
+    await mailer.sendMail({
+      from: `"The Fitness Gone Wild" <${MAIL_FROM}>`,
+      to,
+      cc: ADMIN_EMAIL || undefined,
+      replyTo: String(ADMIN_EMAIL || '').split(',')[0].trim() || undefined,
+      subject: `Booking confirmed ${bookingRef || ''}: ${tripName || 'your trek'}`,
+      text: [
+        `Hi ${name},`,
+        '',
+        'Thank you for booking with The Fitness Gone Wild! Your booking is confirmed.',
+        '',
+        ...rows.map(([label, value]) => `${label.padEnd(12)} ${value}`),
+        '',
+        ...(invoiceUrl ? [`Your invoice: ${invoiceUrl}`] : []),
+        pdf ? 'The invoice is also attached to this email.' : '',
+        '',
+        'Our team will contact you before the trek with the details.',
+        'Questions? Just reply to this email.',
+        '',
+        'The Fitness Gone Wild',
+      ].join('\n'),
+      html: `
+        <div style="font-family:Arial,sans-serif;color:#16211E;max-width:560px">
+          <h2 style="color:#0F3D36;margin:0 0 6px">Your booking is confirmed 🏔️</h2>
+          <p style="margin:0 0 16px;color:#56655F">Hi ${escapeHtml(name)}, thank you for booking with The Fitness Gone Wild!</p>
+          <table style="border-collapse:collapse;width:100%">
+            ${rows.map(([label, value]) => `
+              <tr>
+                <td style="padding:6px 0;color:#56655F;width:120px;vertical-align:top">${escapeHtml(label)}</td>
+                <td style="padding:6px 0"><b>${escapeHtml(value)}</b></td>
+              </tr>`).join('')}
+          </table>
+          ${invoiceUrl ? `
+          <p style="margin:20px 0 0">
+            <a href="${escapeHtml(invoiceUrl)}" style="background:#E4881F;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold">View your invoice</a>
+          </p>` : ''}
+          ${pdf ? '<p style="margin:12px 0 0;color:#56655F;font-size:13px">The invoice PDF is also attached to this email.</p>' : ''}
+          <p style="margin:20px 0 0;color:#56655F">Our team will contact you before the trek with the details. Questions? Just reply to this email.</p>
+        </div>`,
+      attachments: pdf ? [{ filename: pdfName || `Invoice-${bookingRef}.pdf`, content: pdf }] : undefined,
+    });
+    return true;
+  } catch (error) {
+    console.error('Booking confirmation email failed:', error?.message || error);
+    return false;
+  }
+}
+
 module.exports = {
+  sendBookingConfirmation,
   sendBrochureDownloadAlert,
   sendTripInterestAlert,
   sendBookingAlert,
