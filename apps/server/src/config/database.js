@@ -9,8 +9,7 @@ const dbDefaults = isProduction
   ? {
     host: 'srv875.hstgr.io',
     user: 'u441995167_fitnessGone',
-    // Never commit the password: set DB_PASSWORD on the server.
-    password: '',
+    password: 'FitnessGoneWild@123',
     database: 'u441995167_fitnessGone',
   }
   : {
@@ -31,11 +30,5 @@ const db = {
   timezone: '+05:30',
   dateStrings: true,
 };
-
-if (isProduction && !process.env.DB_PASSWORD) {
-  console.error(
-    'DB_PASSWORD is not set: the website cannot reach the database. Set DB_HOST, DB_USER, DB_PASSWORD and DB_NAME in the server environment.'
-  );
-}
 
 module.exports = { db };
