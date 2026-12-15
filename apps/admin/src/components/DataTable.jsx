@@ -17,6 +17,74 @@ function pageNumbers(page, count) {
   return out;
 }
 
+// Text shown in a cell (render's output), for the search: strings and
+// numbers inside the elements, plus a "value" prop (e.g. a status pill)
+function textOf(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join(' ');
+  if (node.props) {
+    const own = typeof node.props.value === 'string' || typeof node.props.value === 'number' ? ` ${node.props.value}` : '';
+    return textOf(node.props.children) + own;
+  }
+  return '';
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MONTHS_LONG = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+// A stored date ("2026-12-10" / "2026-12-10 14:45:00") in the ways people
+// type it: 10/12/2026, 10-12-2026, 10.12.2026, 10 dec 2026, 10 december …
+function dateForms(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value ?? ''));
+  if (!m) return '';
+  const [, y, mm, dd] = m;
+  const d = Number(dd); const mo = Number(mm);
+  const short = MONTHS[mo - 1]; const long = MONTHS_LONG[mo - 1];
+  return [
+    `${dd}/${mm}/${y}`, `${d}/${mo}/${y}`, `${dd}-${mm}-${y}`, `${d}-${mo}-${y}`, `${dd}.${mm}.${y}`,
+    `${dd}/${mm}/${y.slice(2)}`, `${d}/${mo}/${y.slice(2)}`,
+    `${dd} ${short} ${y}`, `${d} ${short} ${y}`, `${d} ${long} ${y}`, `${short} ${y}`, `${long} ${y}`,
+  ].join(' | ');
+}
+
+// Everything a row can be found by: stored values, the export text, what
+// the table shows (dates as "10 Dec 2026", amounts as "₹3,000") and the
+// usual ways of typing a date
+export function searchTextOf(columns, row) {
+  const parts = [];
+  for (const column of columns) {
+    const raw = row[column.key];
+    parts.push(raw, dateForms(raw));
+    if (column.csv) parts.push(column.csv(row));
+    if (column.render) {
+      try { parts.push(textOf(column.render(row))); } catch { /* a cell that cannot render here */ }
+    }
+  }
+  return parts.filter((p) => p !== null && p !== undefined && p !== '').join(' | ').toLowerCase().replace(/\s+/g, ' ');
+}
+
+// Rows matching the search box: the search as typed ("10 dec", "10/12/2026",
+// "₹3,000", "tfgw1002"); if no row has it, rows with every word at the
+// start of a word ("ravi 10 dec", "kudremukh paid")
+export function searchRows(rows, columns, search) {
+  const whole = String(search || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!whole) return rows;
+  const texts = rows.map((row) => searchTextOf(columns, row));
+  const escape = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const atStart = (w) => new RegExp(`(^|[^a-z0-9₹])${escape(w)}`);
+  // 1. as typed, starting a word ("3 dec" is not "13 dec")
+  const phrase = atStart(whole);
+  const starting = rows.filter((row, i) => phrase.test(texts[i]));
+  if (starting.length) return starting;
+  // 2. as typed, anywhere ("1002" in TFGW1002)
+  const inside = rows.filter((row, i) => texts[i].includes(whole));
+  if (inside.length) return inside;
+  // 3. every word, each starting a word
+  const words = whole.split(' ').map(atStart);
+  return rows.filter((row, i) => words.every((re) => re.test(texts[i])));
+}
+
 function compare(a, b) {
   const emptyA = a === null || a === undefined || a === '';
   const emptyB = b === null || b === undefined || b === '';
@@ -68,15 +136,7 @@ export default function DataTable({
   const visibleRows = useMemo(() => {
     let list = rows || [];
 
-    const term = search.trim().toLowerCase();
-    if (term) {
-      list = list.filter((row) =>
-        columns.some((column) => {
-          const value = column.csv ? column.csv(row) : row[column.key];
-          return String(value ?? '').toLowerCase().includes(term);
-        })
-      );
-    }
+    list = searchRows(list, columns, search);
 
     if (sort) {
       const column = columns.find((c) => c.key === sort.key);
