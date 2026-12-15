@@ -13,6 +13,17 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&amp;family=DM+Sans:wght@400;500;600;700;800&amp;display=swap" />
 
+    <!-- While the site's script loads: the server's page text for search
+         engines (.seo-text, utils/seo.js) stays in the HTML but is not shown
+         (it flashed as a plain list); the logo shows instead. React replaces both. -->
+    <style>
+      #root > .seo-text{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+      #root:empty,#root:has(> .seo-text){min-height:100vh;display:flex;align-items:center;justify-content:center;background:#fff}
+      #root:empty::before,#root:has(> .seo-text)::before{content:"";width:110px;height:110px;background:url(/images/logo.png) center/contain no-repeat;animation:fgw-boot 1s ease-in-out infinite alternate}
+      @keyframes fgw-boot{from{opacity:.4;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+      @media (prefers-reduced-motion:reduce){#root:empty::before,#root:has(> .seo-text)::before{animation:none}}
+    </style>
+
     <!-- Meta Pixel (public/meta-pixel.js: a file, so the CSP allows it).
          defer: does not hold up the page, still runs before the site's script -->
     <script defer src="/meta-pixel.js"></script>
