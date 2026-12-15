@@ -191,6 +191,8 @@ a { color: inherit; }
 .top-user small { color: var(--muted); }
 .content { background: var(--cp-card); border-radius: 12px; margin: 0 16px 16px 0; padding: 16px 20px; min-height: calc(100vh - 70px); }
 .mobile { display: none; }
+.side-backdrop { display: none; }
+.side-close { display: none; }
 
 /* ---------- Page bits ---------- */
 .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
@@ -283,8 +285,9 @@ a { color: inherit; }
 .inline-select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--cp-card); font-size: 12px; }
 
 /* ---------- Modal & forms ---------- */
-.modalbg { position: fixed; inset: 0; background: var(--cp-backdrop); display: flex; align-items: center; justify-content: center; padding: 15px; z-index: 20; }
-.modal { background: var(--cp-card); border-radius: 14px; width: min(720px, 100%); max-height: 92vh; overflow: auto; }
+/* Pop-ups opened from a table row would otherwise inherit the table's nowrap */
+.modalbg { position: fixed; inset: 0; background: var(--cp-backdrop); display: flex; align-items: center; justify-content: center; padding: 15px; z-index: 20; white-space: normal; text-align: left; }
+.modal { background: var(--cp-card); border-radius: 14px; width: min(720px, 100%); max-height: 92vh; max-height: 92dvh; overflow: auto; }
 .modal.wide { width: min(980px, 100%); }
 .modalhead, .modalfoot { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .modalfoot { border-bottom: 0; border-top: 1px solid var(--line); justify-content: flex-end; position: sticky; bottom: 0; background: var(--cp-card); }
@@ -359,11 +362,24 @@ button.avatar:hover { background: var(--cp-brand-blue-90); }
 
 @media (max-width: 650px) {
   .app { display: block; }
-  .side { width: 100%; height: auto; position: static; padding: 12px; }
-  .nav { display: none; }
-  .side.open .nav { display: block; }
-  .navlabel { display: none; }
-  .side.open .navlabel { display: block; }
+  /* Phones: the menu is a drawer that slides in over the page (☰ opens it,
+     tapping outside or picking a page closes it) */
+  .side {
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 40;
+    width: min(220px, 64vw); height: 100vh; height: 100dvh; padding: 10px 8px calc(10px + env(safe-area-inset-bottom));
+    transform: translateX(-100%); visibility: hidden;
+    transition: transform .22s ease, visibility 0s linear .22s;
+    box-shadow: 0 0 30px rgba(0, 0, 0, .25);
+  }
+  .side.open { transform: none; visibility: visible; transition: transform .22s ease; }
+  .side .brand { position: relative; padding: 0 4px 6px; }
+  .side-close { display: grid; place-items: center; position: absolute; top: 0; right: 0; z-index: 1; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: var(--cp-card); color: var(--heading); box-shadow: 0 1px 4px rgba(0, 0, 0, .12); cursor: pointer; }
+  .side .brand-logo { padding-right: 34px; }
+  .side .brand-logo img { max-height: 52px; }
+  .side .brand small { margin-top: 6px; font-size: 10px; }
+  .side .navlabel { margin: 10px 10px 2px; }
+  .side-backdrop { display: block; position: fixed; inset: 0; z-index: 39; background: rgba(0, 0, 0, .45); border: 0; padding: 0; }
+  .nav button { padding: 8px 10px; font-size: 14px; gap: 9px; }
   .mobile { display: inline-block; }
   .top { padding: 12px; height: auto; flex-wrap: wrap; }
   .content { padding: 16px 10px; margin: 0; border-radius: 0; }
@@ -1003,10 +1019,15 @@ button.avatar:hover { background: var(--cp-brand-blue-90); }
 
 /* Collect balance (Trek Lead portal, PhonePe) */
 .lead-collect-row { margin: 4px 0 14px; }
-.collect { display: grid; gap: 14px; }
+.collect { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px; }
+/* Never wider than the screen: long labels wrap instead of pushing the pop-up sideways */
+.collect > *, .collect-actions > * { min-width: 0; }
+.collect .btn { white-space: normal; overflow-wrap: anywhere; }
+.collect-amount span { overflow-wrap: anywhere; }
+.collect-main { width: 100%; min-height: 48px; font-size: 15px; }
 .collect-amount { display: grid; gap: 2px; padding: 16px; border-radius: 12px; background: var(--cp-surface-lighter-gray); text-align: center; }
 .collect-amount b { font-size: 30px; color: var(--cp-brand-deep); }
-.collect-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.collect-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .collect-steps { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.55; }
 .collect-wait { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--tint-amber-bg, #fff6e5); font-weight: 600; }
 .collect-spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: collect-spin .8s linear infinite; }
@@ -1014,9 +1035,9 @@ button.avatar:hover { background: var(--cp-brand-blue-90); }
 .collect-done { display: grid; justify-items: center; gap: 6px; padding: 10px 0 4px; text-align: center; }
 .collect-done > span { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: #2e9d63; color: #fff; font-size: 28px; }
 .collect-done p { margin: 0 0 8px; }
-@media (max-width: 560px) { .collect-actions { grid-template-columns: 1fr; } }
-.collect-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px; border-radius: 12px; background: var(--cp-surface-gray); }
-.collect-modes button { padding: 9px 6px; border: 0; border-radius: 9px; background: transparent; color: inherit; font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; }
+@media (max-width: 560px) { .collect-actions { grid-template-columns: minmax(0, 1fr); } }
+.collect-modes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; padding: 4px; border-radius: 12px; background: var(--cp-surface-gray); }
+.collect-modes button { min-height: 48px; padding: 9px 6px; border: 0; border-radius: 9px; background: transparent; color: inherit; font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; }
 .collect-modes button.active { background: var(--cp-card); color: var(--cp-brand-deep); box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
 .collect-modes button:disabled:not(.active) { opacity: .45; cursor: not-allowed; }
 .collect-cash { display: grid; gap: 10px; }
@@ -1024,7 +1045,17 @@ button.avatar:hover { background: var(--cp-brand-blue-90); }
 .collect-hint { margin: 0; font-size: 12px; }
 .collect-cash-done { margin-top: 4px; color: #1f7a4d; font-weight: 700; font-size: 13px; }
 .collect-online-amount { font-size: 15px; }
-@media (max-width: 560px) { .collect-modes { grid-template-columns: 1fr; } }
+.collect-qr { display: grid; justify-items: center; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; text-align: center; }
+.collect-qr img { width: min(240px, 70vw); height: auto; image-rendering: pixelated; }
+.collect-qr p { margin: 0; font-size: 13px; color: #333; }
+/* Phones: Collect balance opens full screen, sized to the visible screen (browser bars included) */
+@media (max-width: 560px) {
+  .modalbg:has(.collect) { padding: 0; align-items: flex-end; }
+  .modal:has(.collect) { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; padding-bottom: env(safe-area-inset-bottom); overflow-x: hidden; }
+  .collect { padding: 14px; }
+  .collect-amount b { font-size: 26px; }
+  .collect input { font-size: 16px; }
+}
 
 /* Trip expenses (guide portal and Trip Coordination) */
 .trip-expenses { margin-top: 12px; }
@@ -1341,3 +1372,21 @@ button.avatar:hover { background: var(--cp-brand-blue-90); }
 .festive-toggle.on { background: rgba(70, 129, 219, .14); border-color: #4681db; padding: 0 44px 0 14px; }
 .festive-toggle.on .festive-toggle-knob { left: calc(100% - 31px); background: #4681db; }
 .festive-toggle:disabled { opacity: .7; cursor: default; }
+
+/* ---------- Phones: tables and forms ---------- */
+/* Tables scroll sideways inside their own box; the page itself never does */
+.tablewrap { -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+@media (max-width: 650px) {
+  /* iPhone zooms in on any field under 16px and stays zoomed, after which
+     swipes move the page instead of the table */
+  input:not([type='checkbox']):not([type='radio']), select, textarea { font-size: 16px; }
+  /* Boxes fit the screen instead of growing to the width of a wide table
+     (which then got cut off instead of scrolling) */
+  .content :where(div, section, article, form) { min-width: 0; }
+  .main { overflow-x: clip; }
+  /* Tables inside pop-ups (booking, payments, refunds...) scroll on their own */
+  .modal .table, .modal .lead-mini { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  /* Bigger touch targets in the table footer */
+  .pager-pages button { min-width: 36px; height: 36px; }
+  .table td, .table th { padding: 10px 12px; }
+}

@@ -554,11 +554,13 @@ exports.createPhonePePayment = async (req, res) => {
       });
     }
 
-    // Other payment errors
+    // Other payment errors. Our own checks (amount, date full...)
+    // are safe to show; database / network errors are not.
+    const internal = Boolean(error?.sqlMessage || /^(ER_|E[A-Z]{3,})/.test(String(error?.code || '')));
     return res.status(500).json({
       success: false,
       message:
-        error?.message ||
+        (!internal && error?.message) ||
         'Unable to create PhonePe payment. Please try again.',
     });
   }
@@ -568,10 +570,15 @@ exports.checkPhonePePaymentStatus = async (req, res) => {
   try {
     const { merchantOrderId } = req.params;
     const result = await phonepeComponent.checkPaymentStatus(merchantOrderId);
-    return res.status(200).json({ success: true, data: result });
+    // Only the status: this URL is public, so never return the
+    // customer's details or PhonePe's raw response here.
+    return res.status(200).json({
+      success: true,
+      data: { merchantOrderId: result.merchantOrderId, status: result.status },
+    });
   } catch (error) {
     console.error('PhonePe Status Error:', error);
-    return res.status(500).json({ success: false, message: error.message || 'Unable to check PhonePe payment' });
+    return res.status(500).json({ success: false, message: 'Unable to check PhonePe payment' });
   }
 };
 
@@ -583,7 +590,7 @@ exports.phonePeWebhook = async (req, res) => {
     return res.status(200).json({ success: true, message: 'Webhook processed successfully', data: result });
   } catch (error) {
     console.error('PhonePe Webhook Error:', error);
-    return res.status(401).json({ success: false, message: error.message || 'Invalid PhonePe webhook' });
+    return res.status(401).json({ success: false, message: 'Invalid PhonePe webhook' });
   }
 };
 
@@ -922,12 +929,6 @@ const customerPhone =
         }
       ),
     };
-
-    // Debug: verify all fields before rendering receipt
-    console.log(
-      'Final receipt data:',
-      JSON.stringify(receiptData, null, 2)
-    );
 
     // 14. Render receipt HTML
     const receiptHtml =

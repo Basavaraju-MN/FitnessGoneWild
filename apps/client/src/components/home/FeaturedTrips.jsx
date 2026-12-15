@@ -267,7 +267,8 @@ export default function FeaturedTrips({ onTrekSelect }) {
                   </button>
                 )}
                 <button type="button" onClick={(event) => handleEnquire(event, shown)}>
-                  Enquire about this trip ↗
+                  {/* Narrow phones show just "Enquire ↗" (global.css) */}
+                  Enquire<span className="enquire-long"> about this trip</span> ↗
                 </button>
               </div>
             </div>

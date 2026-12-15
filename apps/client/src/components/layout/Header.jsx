@@ -55,8 +55,21 @@ export default function Header({ onNavigate }) {
     return () => observer.disconnect();
   }, []);
 
+  // Phone menu (a drawer): the page behind does not scroll; Esc closes it
+  useEffect(() => {
+    if (!open) return undefined;
+    const before = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (event) => event.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = before;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
   return (
-    <header className="site-header" ref={headerRef}>
+    <header className={`site-header ${open ? 'menu-open' : ''}`} ref={headerRef}>
       <nav className="nav" aria-label="Main navigation">
         <a className="brand" href="/#top" onClick={(event) => go(event, 'top')}>
           <img className="brand-logo" src="/images/logo-330.webp" alt="The Fitness Gone Wild" />
@@ -72,7 +85,17 @@ export default function Header({ onNavigate }) {
           {open ? <X size={24} /> : <Menu size={24} />}
         </button>
 
+        {/* Phones: dimmed page behind the menu; a tap on it closes the menu */}
+        {open && <div className="menu-backdrop" aria-hidden="true" onClick={() => setOpen(false)} />}
+
         <div className={`nav-links ${open ? 'open' : ''}`}>
+          {/* Phones only: logo and close button at the top of the menu */}
+          <div className="nav-drawer-head">
+            <img src="/images/logo-330.webp" alt="" width="110" height="50" />
+            <button type="button" className="nav-drawer-close" aria-label="Close menu" onClick={() => setOpen(false)}>
+              <X size={22} />
+            </button>
+          </div>
           {LINKS.map(([id, label, page]) => (page ? (
             <a
               key={id}

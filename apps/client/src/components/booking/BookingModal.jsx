@@ -802,6 +802,8 @@ export default function BookingModal({
                 <input
                   type="text"
                   placeholder="Name"
+                  aria-label="Full name"
+                  autoComplete="name"
                   value={name}
                   onChange={(event) =>
                     setName(event.target.value)
@@ -817,6 +819,9 @@ export default function BookingModal({
                   <input
                     type="tel"
                     placeholder="Mobile Number"
+                    aria-label="Mobile number (10 digits)"
+                    autoComplete="tel-national"
+                    inputMode="numeric"
                     value={mobile}
                     maxLength={10}
                     onChange={(event) =>
@@ -833,6 +838,8 @@ export default function BookingModal({
                 <input
                   type="email"
                   placeholder="Email"
+                  aria-label="Email address"
+                  autoComplete="email"
                   value={email}
                   onChange={(event) =>
                     setEmail(event.target.value)
@@ -858,6 +865,7 @@ export default function BookingModal({
 
                 <select
                   value={pickupLocation}
+                  aria-label="Pickup location"
                   disabled={pickupLoading || visiblePickups.length === 0}
                   onChange={(event) =>
                     setPickupLocation(

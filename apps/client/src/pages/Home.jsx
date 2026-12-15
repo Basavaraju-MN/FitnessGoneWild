@@ -37,6 +37,46 @@ export default function Home() {
     if (slug) navigate('/');
   };
 
+  // A trip opened straight from a shared link (WhatsApp, Instagram, Google…)
+  // has nothing behind it, so the phone's back button would leave the site.
+  // Put the trips list underneath it once: back then goes to the trips.
+  const backStackAdded = useRef(false);
+  useEffect(() => {
+    if (backStackAdded.current || !slug) return;
+    backStackAdded.current = true;
+    const firstPage = (window.history.state?.idx ?? 0) === 0;
+    if (!firstPage || location.state?.fromList) return;
+    const here = `${location.pathname}${location.search}${location.hash}`;
+    navigate('/#trips', { replace: true });
+    navigate(here, { state: { fromList: true } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Back from a trip: jump (no sliding) to where the visitor was, and hold
+  // that spot for a moment while the trips and photos finish drawing, unless
+  // the visitor starts scrolling themselves
+  const restoreScroll = (top) => {
+    const jump = () => window.scrollTo({ top, behavior: 'instant' });
+    let stop = false;
+    const cancel = () => { stop = true; };
+    window.addEventListener('wheel', cancel, { once: true, passive: true });
+    window.addEventListener('touchstart', cancel, { once: true, passive: true });
+    window.addEventListener('keydown', cancel, { once: true });
+    const started = performance.now();
+    const hold = () => {
+      if (stop) return;
+      if (Math.abs(window.scrollY - top) > 2) jump();
+      if (performance.now() - started < 1200) window.requestAnimationFrame(hold);
+      else cancel();
+    };
+    window.requestAnimationFrame(hold);
+  };
+
+  // The browser's own scroll restore fights the one above: turn it off
+  useEffect(() => {
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+  }, []);
+
   // The address decides what is shown: /treks/<slug> or /trips/<slug> = that trip, / = home
   useEffect(() => {
     if (!slug) {
@@ -44,9 +84,7 @@ export default function Home() {
       if (selectedTrek) {
         // Back from a trek (button or browser): home at the same place as before
         setSelectedTrek(null);
-        window.requestAnimationFrame(() => {
-          window.scrollTo({ top: scrollBeforeDetails.current, behavior: 'auto' });
-        });
+        restoreScroll(scrollBeforeDetails.current);
       }
       return undefined;
     }
@@ -112,10 +150,7 @@ export default function Home() {
     setSelectedTrek(trek);
     navigate(tripPath(trek), { state: { fromList: true } });
 
-    window.scrollTo({
-      top: 0,
-      behavior: 'smooth',
-    });
+    window.scrollTo({ top: 0, behavior: 'instant' });
 
   };
 
@@ -160,15 +195,15 @@ export default function Home() {
           <>
             <Hero />
 
-            <TrekCategories
-              onTrekSelect={handleTrekSelect}
-            />
+            {/* Featured, Why us and Reviews sit inside the trips section so
+                the category row stays pinned down to the reviews */}
+            <TrekCategories onTrekSelect={handleTrekSelect}>
+              <FeaturedTrips onTrekSelect={handleTrekSelect} />
 
-            <FeaturedTrips onTrekSelect={handleTrekSelect} />
+              <WhyChooseUs />
 
-            <WhyChooseUs />
-
-            <Reviews />
+              <Reviews />
+            </TrekCategories>
 
             <FAQ />
 

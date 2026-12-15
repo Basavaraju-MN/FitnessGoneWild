@@ -313,6 +313,8 @@ app.get('/api/health', async (req, res) => {
 
 try {
   const { createAdminRouter } = require('../../admin-server/app');
+  // Brute-force protection on admin sign-in
+  app.post('/api/admin/auth/login', require('./middleware/rateLimit').adminLoginLimiter);
   // A change saved in the admin clears the website's API cache
   app.use('/api/admin', clearOnAdminChange, createAdminRouter());
   console.log('Admin API mounted at /api/admin');
@@ -417,6 +419,9 @@ app.listen(
     console.log(
       `Client build path: ${CLIENT_DIST_PATH}`
     );
+
+    // Daily: PhonePe payment notices older than 5 days are deleted (utils/cleanup.js)
+    require('./utils/cleanup').startCleanup();
 
     // Hero photos still in website files: move them into the database once
     moveHeroPhotosToDb(CLIENT_DIST_PATH)
