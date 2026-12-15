@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { api, useApi } from '../api';
+import { api, useApi, useDataChange } from '../api';
 import { useAdmin } from '../context';
 import { date, label, money, today, whatsappLink } from '../format';
 import PartyTag from '../components/PartyTag';
@@ -41,18 +41,19 @@ const canCollect = (r) => r.status !== 'cancelled' && Number(r.balance_amount) >
 const CHECK_EVERY_MS = 4000;
 const round2 = (value) => Math.round(Number(value || 0) * 100) / 100;
 
+// Two choices only. Part cash + part online needs no third option: record
+// the cash part under "Cash" and the rest moves to the online step by itself.
 const MODES = [
-  ['cash', 'All cash'],
-  ['online', 'All online'],
-  ['split', 'Part cash + part online'],
+  ['cash', '💵 Cash'],
+  ['online', '📱 UPI / Online'],
 ];
 
 /**
  * How the customer pays the balance:
- *   All cash      the guide records the cash received
- *   All online    PhonePe (same gateway as website bookings): QR to scan or
- *                 a link on WhatsApp; added only after PhonePe confirms it
- *   Part + part   the cash part is recorded first, then the rest online
+ *   Cash     the guide records the cash received; if it is less than the
+ *            balance, the rest is offered online straight after
+ *   Online   PhonePe (same gateway as website bookings): a link on WhatsApp
+ *            or the payment page; added only after PhonePe confirms it
  */
 function CollectModal({ booking, onClose, onPaid }) {
   const toast = useToast();
@@ -63,6 +64,7 @@ function CollectModal({ booking, onClose, onPaid }) {
   const [order, setOrder] = useState(null); // PhonePe: { merchantOrderId, checkoutUrl, amount, message }
   const [state, setState] = useState('ready'); // ready | saving | creating | waiting | paid | failed
   const [cashDone, setCashDone] = useState(0); // cash recorded in this pop-up
+  const [qr, setQr] = useState(''); // QR image (data URL) of the PhonePe link
   const [error, setError] = useState('');
   const paidRef = useRef(false);
   const onPaidRef = useRef(onPaid);
@@ -70,23 +72,21 @@ function CollectModal({ booking, onClose, onPaid }) {
 
   const cashAmount = round2(cash);
   // After the cash part is recorded, the rest online = what is still due
-  const onlineAmount = mode === 'online' || cashDone > 0 ? balance : mode === 'split' ? round2(balance - cashAmount) : 0;
-  const cashValid = cashAmount > 0 && cashAmount <= balance + 0.009 && (mode !== 'split' || cashAmount < balance);
-  // Online step: shown for "All online", and for "Part + part" once the cash is recorded
-  const onlineStep = mode === 'online' || (mode === 'split' && cashDone > 0);
+  const onlineAmount = balance;
+  const cashValid = cashAmount > 0 && cashAmount <= balance + 0.009;
+  const cashIsPart = cashAmount > 0 && cashAmount < balance;
+  const onlineStep = mode === 'online';
 
   const pickMode = (next) => {
     setMode(next);
     setError('');
-    setCash(next === 'split' ? '' : String(balance));
+    setCash(String(balance));
   };
 
   /* ----- Cash ----- */
   const recordCash = async () => {
     if (!cashValid) {
-      setError(mode === 'split'
-        ? `Enter the cash part: more than ₹0 and less than ${money(balance)}`
-        : `Enter the cash received (up to ${money(balance)})`);
+      setError(`Enter the cash received (up to ${money(balance)})`);
       return;
     }
     setState('saving');
@@ -127,6 +127,20 @@ function CollectModal({ booking, onClose, onPaid }) {
     }
   };
 
+  // QR of the PhonePe payment link, drawn here so it works on the lead's phone
+  // (PhonePe's own page shows a QR only on a laptop). The customer scans it,
+  // the link opens on their phone and they pay with any UPI app.
+  const showQr = async () => {
+    const current = order && state === 'waiting' ? order : await makeOrder();
+    if (!current?.checkoutUrl) return;
+    try {
+      const { toDataURL } = await import('qrcode');
+      setQr(await toDataURL(current.checkoutUrl, { width: 480, margin: 2, errorCorrectionLevel: 'M' }));
+    } catch {
+      setError('Could not draw the QR code. Use “Send link on WhatsApp” instead.');
+    }
+  };
+
   // The new tab is opened straight from the click, so the browser does not block it
   const openInNewTab = async (urlOf) => {
     const tab = window.open('', '_blank');
@@ -152,6 +166,7 @@ function CollectModal({ booking, onClose, onPaid }) {
           onPaidRef.current?.();
         } else if (data.status === 'FAILED') {
           setOrder(null);
+          setQr('');
           setState('failed');
         }
       } catch {
@@ -209,12 +224,12 @@ function CollectModal({ booking, onClose, onPaid }) {
             {state === 'failed' && <div className="error-box">The online payment failed or was cancelled. No money was taken. Try again below.</div>}
             {error && <div className="error-box">{error}</div>}
 
-            {/* 2a. Cash (all, or the cash part) */}
-            {(mode === 'cash' || (mode === 'split' && cashDone === 0)) && (
+            {/* 2a. Cash (all of it, or only part: the rest then goes online) */}
+            {mode === 'cash' && (
               <div className="collect-cash">
                 <div className="form">
                   <div className="field">
-                    <label htmlFor="collect-cash">{mode === 'split' ? 'Cash part (₹) *' : 'Cash received (₹) *'}</label>
+                    <label htmlFor="collect-cash">Cash received (₹) *</label>
                     <input
                       id="collect-cash"
                       type="number"
@@ -222,14 +237,10 @@ function CollectModal({ booking, onClose, onPaid }) {
                       step="0.01"
                       inputMode="decimal"
                       value={cash}
-                      placeholder={mode === 'split' ? 'e.g. 2000' : ''}
                       onChange={(e) => setCash(e.target.value)}
                     />
-                    {mode === 'split' && cashAmount > 0 && cashAmount < balance && (
-                      <small>Rest online: <b>{money(onlineAmount)}</b> (PhonePe, next step)</small>
-                    )}
-                    {mode === 'cash' && cashAmount > 0 && cashAmount < balance && (
-                      <small>{money(round2(balance - cashAmount))} will still be due</small>
+                    {cashIsPart && (
+                      <small>Only part in cash? The rest, <b>{money(round2(balance - cashAmount))}</b>, can be paid online on the next step.</small>
                     )}
                   </div>
                   <div className="field">
@@ -237,32 +248,36 @@ function CollectModal({ booking, onClose, onPaid }) {
                     <input id="collect-note" value={note} maxLength={200} placeholder="Optional, e.g. paid at pickup" onChange={(e) => setNote(e.target.value)} />
                   </div>
                 </div>
-                <button type="button" className="btn" disabled={busy} onClick={recordCash}>
-                  {state === 'saving' ? 'Saving…' : mode === 'split'
-                    ? `Record ${cashAmount > 0 ? money(cashAmount) : ''} cash, then collect the rest online`
-                    : `Record ${cashAmount > 0 ? money(cashAmount) : ''} cash received`}
+                <button type="button" className="btn collect-main" disabled={busy} onClick={recordCash}>
+                  {state === 'saving' ? 'Saving…' : `Record ${cashAmount > 0 ? money(cashAmount) : ''} cash received`}
                 </button>
                 <p className="muted collect-hint">Only record cash you have in hand. The office sees who recorded it.</p>
               </div>
             )}
 
-            {/* 2b. Online (all, or the rest after the cash part) */}
+            {/* 2b. Online (all of it, or the rest after a cash part) */}
             {onlineStep && (
               <>
-                <div className="collect-online-amount">Online now: <b>{money(order?.amount ?? onlineAmount)}</b> through PhonePe</div>
-                <div className="collect-actions">
-                  <button type="button" className="btn" disabled={busy} onClick={() => openInNewTab((o) => o.checkoutUrl)}>
-                    {state === 'creating' ? 'Opening PhonePe…' : 'Open payment page (QR)'}
+                <div className="collect-online-amount">Customer pays online: <b>{money(order?.amount ?? onlineAmount)}</b></div>
+                {qr && order ? (
+                  <div className="collect-qr">
+                    <img src={qr} alt={`QR code to pay ${money(order.amount)}`} width="240" height="240" />
+                    <p>Ask the customer to scan this with their <b>phone camera</b> (or Google Lens), open the link, and pay with any UPI app.</p>
+                  </div>
+                ) : (
+                  <button type="button" className="btn collect-main" disabled={busy} onClick={showQr}>
+                    {state === 'creating' ? 'Making the QR code…' : 'Show QR code to scan'}
                   </button>
+                )}
+                <div className="collect-actions">
                   <button type="button" className="btn alt" disabled={busy || !booking.customer_phone} onClick={() => openInNewTab((o) => whatsappLink(booking.customer_phone, o.message))}>
-                    Send payment link on WhatsApp
+                    Send link on WhatsApp
+                  </button>
+                  <button type="button" className="btn alt" disabled={busy} onClick={() => openInNewTab((o) => o.checkoutUrl)}>
+                    Open payment page here
                   </button>
                 </div>
-                <ol className="collect-steps muted">
-                  <li><b>Open payment page</b> shows PhonePe’s QR code for the customer to scan with any UPI app (best on a laptop or tablet).</li>
-                  <li>Or <b>send the link</b>: the customer pays on their own phone.</li>
-                  <li>Keep this window open. It turns green by itself once PhonePe confirms the payment.</li>
-                </ol>
+                <p className="muted collect-hint">Keep this window open. It turns green by itself once PhonePe confirms the payment.</p>
                 {state === 'waiting' && (
                   <div className="collect-wait">
                     <span className="collect-spinner" aria-hidden="true" />
@@ -452,6 +467,7 @@ export function LeadTrips() {
   const { data, loading, error, reload } = useApi('/lead/trips');
   const [version, setVersion] = useState(0);
   const refresh = () => { reload(); setVersion((v) => v + 1); };
+  useDataChange(() => setVersion((v) => v + 1)); // new booking / payment: update the open trip
   const [tab, setTab] = useState('upcoming');
   const [selectedId, setSelectedId] = useState(() => {
     const id = tripToOpen;
@@ -487,11 +503,14 @@ export function LeadTrips() {
   const open = all.filter((t) => !isDone(t));
   const list = tab === 'completed' ? done : open;
 
-  // Opened from the dashboard: switch to the tab that has the trip
+  // Opened from the dashboard: switch to the tab that has the trip (once;
+  // not again when the list reloads by itself after a new booking)
+  const jumpedToTrip = useRef(false);
   useEffect(() => {
-    if (!data || !selectedId) return;
+    if (!data || !selectedId || jumpedToTrip.current) return;
     const trip = all.find((t) => t.id === selectedId);
     if (trip) {
+      jumpedToTrip.current = true;
       setTab(isDone(trip) ? 'completed' : 'upcoming');
       setTimeout(() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
     }
@@ -708,6 +727,7 @@ export function LeadBatches() {
     load(openId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId]);
+  useDataChange(() => openId && load(openId)); // new booking / payment: update the open batch
   const refresh = () => { reload(); load(); };
 
   const live = (batch?.customers || []).filter((c) => c.status !== 'cancelled');
@@ -839,7 +859,7 @@ export function LeadBalances() {
 
   return (
     <>
-      <PageHead title="Payment Balances" subtitle="Use “Collect balance” for cash, online (PhonePe QR or link), or part cash and part online." />
+      <PageHead title="Payment Balances" subtitle="Use “Collect balance”: cash, or UPI / online. Part in cash? Record the cash, and the rest goes online." />
 
       <Stats
         items={[

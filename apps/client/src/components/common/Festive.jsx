@@ -288,17 +288,6 @@ function ChristmasTree() {
 
 /* ---------------- Christmas music (Jingle Bells) ---------------- */
 
-// The visitor paused the music: it stays off for them this season
-const musicOffKey = () => `fgw-festive-music-off-${newYearNumber()}`;
-function musicOff() {
-  try { return window.localStorage.getItem(musicOffKey()) === '1'; } catch { return false; }
-}
-function setMusicOff(off) {
-  try {
-    if (off) window.localStorage.setItem(musicOffKey(), '1');
-    else window.localStorage.removeItem(musicOffKey());
-  } catch { /* private mode */ }
-}
 
 function MusicToggle({ music, round = false }) {
   if (!music) return null;
@@ -424,10 +413,7 @@ export default function Festive({ season, musicAllowed = true }) {
   const startFireworks = useCallback(() => { if (!calm) setFireworks(true); }, [calm]);
   const stopFireworks = useCallback(() => setFireworks(false), []);
 
-  // Christmas music: starts by itself — at once if the browser allows sound,
-  // otherwise at the visitor's first tap / click / key anywhere on the page
-  // (browsers never allow sound before that). A visitor who pressed Pause
-  // keeps it off (remembered on this device for the season).
+  // Christmas music: off until the visitor presses the music button.
   const canPlay = musicAllowed && season === 'christmas' && typeof window !== 'undefined' && Boolean(window.AudioContext || window.webkitAudioContext);
   const player = useRef(null);
   const [playing, setPlaying] = useState(false);
@@ -440,38 +426,14 @@ export default function Festive({ season, musicAllowed = true }) {
     if (!p) return;
     if (p.playing) {
       p.pause();
-      setMusicOff(true);
     } else {
       await p.play();
-      setMusicOff(false);
     }
     setPlaying(p.playing);
   }, []);
-  useEffect(() => {
-    if (!canPlay || musicOff()) return undefined;
-    let done = false;
-    const gestures = ['pointerdown', 'keydown', 'touchend'];
-    const stopWaiting = () => gestures.forEach((g) => document.removeEventListener(g, onGesture, true));
-    const attempt = async () => {
-      if (done) return;
-      const p = getPlayer();
-      if (!p || p.playing) return;
-      if (await p.play()) {
-        done = true;
-        stopWaiting();
-        setPlaying(true);
-      }
-    };
-    // The music button itself toggles on its own (no double start / stop)
-    function onGesture(event) {
-      if (event.target?.closest?.('.festive-music')) return;
-      attempt();
-    }
-    gestures.forEach((g) => document.addEventListener(g, onGesture, true));
-    attempt();
-    return () => { done = true; stopWaiting(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canPlay]);
+  // Music never starts by itself: sound on a visitor's first tap or scroll
+  // (often on a phone, in public) makes people leave. It plays only from
+  // the music button.
   useEffect(() => {
     const onVisibility = () => player.current?.background(document.hidden);
     document.addEventListener('visibilitychange', onVisibility);

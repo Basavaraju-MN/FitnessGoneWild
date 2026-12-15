@@ -9,9 +9,13 @@ import { whatsappUrl } from '../../utils/whatsapp';
 import '../../styles/places.css';
 
 import {
-  getTrekCategories,
-  getTreksByCategory,
-} from '../../api/treks';
+  loadCategories,
+  loadTreks,
+  prefetchAllTreks,
+  savedCategories,
+  savedTreks,
+  treksCache,
+} from '../../api/tripStore';
 
 // 3 cards per row x 3 rows
 const TREKS_PER_PAGE = 9;
@@ -23,8 +27,6 @@ const listMemory = {
   categoryId: null,
   visibleCount: TREKS_PER_PAGE,
 };
-let categoriesCache = null;
-const treksCache = new Map();
 
 
 // Text a trek can be found by: name, short description, duration, region, cities
@@ -50,16 +52,32 @@ const moreLabel = (category) => {
 const describe = (city) =>
   `Every trip below has confirmed dates, transport from ${city ? city.name : 'your departure city'} and a leader assigned.`;
 
-export default function TrekCategories({ onTrekSelect }) {
+export default function TrekCategories({ onTrekSelect, children }) {
+  // Featured trips, Why us and Reviews are passed in as children and drawn
+  // inside this section, so the category row stays pinned under the header
+  // until halfway through the reviews (places.css). The section box ends at
+  // the middle of the reviews: --reviews-half is half their height.
+  useEffect(() => {
+    const trips = document.getElementById('trips');
+    const reviews = document.getElementById('reviews');
+    if (!children || !trips || !reviews || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => trips.style.setProperty('--reviews-half', `${Math.round(reviews.offsetHeight / 2)}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(reviews);
+    return () => observer.disconnect();
+  });
+
   const { city, region, setRegionId, setCityId, matches, countTreks, hasPlaces } = usePlaces();
 
-  const [categories, setCategories] = useState(categoriesCache || []);
+  // Lists saved on this device (up to a day old) show at once; fresh ones follow
+  const [categories, setCategories] = useState(savedCategories() || []);
   const [activeCategoryId, setActiveCategoryId] = useState(
-    listMemory.categoryId
+    listMemory.categoryId ?? savedCategories()?.[0]?.id ?? null
   );
 
   const [treks, setTreks] = useState(
-    treksCache.get(listMemory.categoryId) || []
+    savedTreks(listMemory.categoryId ?? savedCategories()?.[0]?.id) || []
   );
   const [visibleCount, setVisibleCount] = useState(
     listMemory.visibleCount
@@ -107,7 +125,7 @@ export default function TrekCategories({ onTrekSelect }) {
     buttonsTopRef.current = null;
   }, [visibleCount]);
 
-  const [categoryLoading, setCategoryLoading] = useState(!categoriesCache);
+  const [categoryLoading, setCategoryLoading] = useState(!savedCategories());
   const [trekLoading, setTrekLoading] = useState(false);
 
   const [error, setError] = useState('');
@@ -118,14 +136,12 @@ export default function TrekCategories({ onTrekSelect }) {
 
     const fetchCategories = async () => {
       try {
-        if (!categoriesCache) setCategoryLoading(true);
+        if (!savedCategories()) setCategoryLoading(true);
         setError('');
 
-        const data = await getTrekCategories({
-          signal: controller.signal,
-        });
+        const data = await loadCategories();
+        if (controller.signal.aborted) return;
 
-        categoriesCache = data;
         setCategories(data);
 
         // Keep the remembered tab; otherwise start on the first one
@@ -169,8 +185,9 @@ export default function TrekCategories({ onTrekSelect }) {
     // category cannot overwrite the treks of the selected one.
     const controller = new AbortController();
 
-    // Show cached treks straight away (no loading text), then refresh
-    const cached = treksCache.get(activeCategoryId);
+    // Show what is already loaded (or saved on this device) straight away,
+    // with no loading text; fresh trips replace it when they arrive
+    const cached = savedTreks(activeCategoryId);
 
     const fetchTreks = async () => {
       try {
@@ -181,13 +198,13 @@ export default function TrekCategories({ onTrekSelect }) {
         }
         setError('');
 
-        const data = await getTreksByCategory(
-          activeCategoryId,
-          { signal: controller.signal }
-        );
+        const data = await loadTreks(activeCategoryId);
+        // A newer tab was picked meanwhile: its own request shows its trips
+        if (controller.signal.aborted) return;
 
-        treksCache.set(activeCategoryId, data);
         setTreks(data);
+        // First trips are on screen: load the other categories in the background
+        prefetchAllTreks(savedCategories());
       } catch (err) {
         if (controller.signal.aborted) {
           return;
@@ -232,11 +249,9 @@ export default function TrekCategories({ onTrekSelect }) {
       setSearchLoading(categories.some((c) => !treksCache.has(c.id)));
       try {
         const lists = await Promise.all(categories.map(async (category) => {
-          if (treksCache.has(category.id)) return treksCache.get(category.id);
-          const data = await getTreksByCategory(category.id, { signal: controller.signal });
-          treksCache.set(category.id, data);
-          return data;
+          return loadTreks(category.id);
         }));
+        if (controller.signal.aborted) return;
         const seen = new Set();
         setAllTreks(lists.flat().filter((trek) => !seen.has(trek.id) && seen.add(trek.id)));
       } catch {
@@ -253,7 +268,7 @@ export default function TrekCategories({ onTrekSelect }) {
     setVisibleCount(TREKS_PER_PAGE);
   }, [query]);
 
-  const words = query.trim().toLowerCase().split(/s+/).filter(Boolean);
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searchResults = allTreks
     .filter((trek) => matches(trek))
     .filter((trek) => {
@@ -399,7 +414,7 @@ export default function TrekCategories({ onTrekSelect }) {
 
   if (categoryLoading) {
     return (
-      <section className="section" id="trips">
+      <section className={`section${children ? " has-extras" : ""}`} id="trips">
         <SectionHeader
           eyebrow="Pick your weekend"
           title="Upcoming departures"
@@ -407,12 +422,13 @@ export default function TrekCategories({ onTrekSelect }) {
         />
 
         <p>Loading trip categories...</p>
+        {children}
       </section>
     );
   }
 
   return (
-    <section className="section" id="trips">
+    <section className={`section${children ? " has-extras" : ""}`} id="trips">
 
       <SectionHeader
         eyebrow="Pick your weekend"
@@ -621,6 +637,7 @@ export default function TrekCategories({ onTrekSelect }) {
         </div>
       )}
 
+      {children}
     </section>
   );
 }

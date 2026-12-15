@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { exportCsv } from '../format';
+import { justLiveReloaded } from '../api';
 
 // Value used for sorting: a column can give its own (e.g. a number)
 const sortValueOf = (column, row) =>
@@ -153,8 +154,12 @@ export default function DataTable({
 
   const pageCount = Math.max(1, Math.ceil(visibleRows.length / pageSize));
 
-  // New search / sort / data: back to page 1; never past the last page
-  useEffect(() => setPage(1), [search, sort, pageSize, rows]);
+  // New search / sort / data: back to page 1; never past the last page.
+  // A quiet reload after a new booking keeps the page the person is on.
+  useEffect(() => setPage(1), [search, sort, pageSize]);
+  useEffect(() => {
+    if (!justLiveReloaded()) setPage(1);
+  }, [rows]);
   useEffect(() => {
     if (page > pageCount) setPage(pageCount);
   }, [page, pageCount]);

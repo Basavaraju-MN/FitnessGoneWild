@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { api } from '../api';
+import { announceDataChange, api } from '../api';
 import { useAdmin } from '../context';
 import { date, dateTime, money, whatsappLink } from '../format';
 import { useToast } from './ui';
@@ -135,6 +135,8 @@ export default function NotificationBell() {
         }
 
         if (fresh.length) {
+          // Open tables (bookings, payments, leads…) reload by themselves
+          announceDataChange([...new Set(fresh.map((f) => f.type))]);
           const first = describe[fresh[0].type](fresh[0].item);
           toast(fresh.length === 1 ? first.toast : `🔔 ${fresh.length} new alerts`);
 

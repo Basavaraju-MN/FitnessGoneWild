@@ -232,3 +232,14 @@ body:has(.trek-details-action-bar) .festive-corner .festive-greeting { bottom: a
   .festive-corner.only-tree { right: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .festive-eq b { animation: none; height: 8px; } }
+
+/* Phones: a smaller greeting that leaves room for the page */
+@media (max-width: 640px) {
+  .festive-greeting { left: 12px; bottom: 14px; max-width: min(270px, calc(100vw - 90px)); gap: 9px; padding: 10px 34px 10px 11px; border-radius: 13px; }
+  .festive-icon { font-size: 1.4rem; }
+  .festive-greeting strong { font-size: 1.05rem; }
+  .festive-greeting p { margin: 2px 0 4px; font-size: .76rem; line-height: 1.35; }
+  .festive-greeting a { font-size: .76rem; }
+  .festive-music { padding: 4px 9px; font-size: .74rem; }
+  .festive-close { width: 26px; height: 26px; top: 5px; right: 5px; }
+}

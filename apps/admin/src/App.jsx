@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen, Bus, CalendarDays, HandCoins, Handshake, LogOut, ChartColumn, History, Image as ImageIcon, Info, LayoutDashboard,
   Map as MapIcon, MapPin, MessagesSquare, Mountain, Settings as SettingsIcon,
-  ShieldCheck, Star, Ticket, TicketPercent, UserRound, Users as UsersIcon, UsersRound, Wallet,
+  ShieldCheck, Star, Ticket, TicketPercent, UserRound, Users as UsersIcon, UsersRound, Wallet, X,
 } from 'lucide-react';
 import { LOGO_URL } from './assets';
 
@@ -145,6 +145,14 @@ export default function App() {
     if (user && !isLead) reloadLookups();
   }, [user, isLead, reloadLookups]);
 
+  // Phone menu drawer: Esc closes it
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onKey = (event) => event.key === 'Escape' && setMenuOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
   const go = useCallback((id) => {
     if (window.location.pathname !== pagePath(id)) window.history.pushState(null, '', pagePath(id));
     setPage(id);
@@ -184,8 +192,13 @@ export default function App() {
   return (
     <AdminContext.Provider value={{ user, lookups, reloadLookups, go }}>
       <div className="app">
+        {menuOpen && <button type="button" className="side-backdrop" aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
         <aside className={`side ${menuOpen ? 'open' : ''}`}>
           <div className="brand">
+            {/* Phones: closes the menu drawer */}
+            <button type="button" className="side-close" aria-label="Close menu" onClick={() => setMenuOpen(false)}>
+              <X size={20} strokeWidth={2} aria-hidden="true" />
+            </button>
             <span className="brand-logo">
               <img src={LOGO_URL} alt="The Fitness Gone Wild" />
             </span>
@@ -229,7 +242,7 @@ export default function App() {
 
         <main className="main">
           <header className="top">
-            <button type="button" className="btn alt mobile" onClick={() => setMenuOpen((v) => !v)}>☰</button>
+            <button type="button" className="btn alt mobile" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>☰</button>
             <div className="top-title">{current?.label}</div>
             <div className="top-user">
               <ThemeToggle theme={theme} onChange={changeTheme} />

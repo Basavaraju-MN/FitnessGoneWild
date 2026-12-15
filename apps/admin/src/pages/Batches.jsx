@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { api, useApi } from '../api';
+import { api, useApi, useDataChange } from '../api';
 import { useAdmin } from '../context';
 import { date, label, money, whatsappLink } from '../format';
 import DataTable from '../components/DataTable';
@@ -106,6 +106,7 @@ export default function Batches() {
     loadBatch(openId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId]);
+  useDataChange(() => openId && loadBatch(openId)); // new booking / payment: update the open batch
 
   const refresh = () => {
     reload();

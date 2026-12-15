@@ -9,6 +9,7 @@ const router = express.Router();
 // );
 
 const controller = require('../controller/controller');
+const limits = require('../middleware/rateLimit');
 
 
 router.get('/trek-category', controller.getTrekCategories);
@@ -42,20 +43,20 @@ router.get('/trek-dates', controller.getTrekDates);
 
 // Coupons: offers shown for a trek, and "Apply" on the booking pop-up
 router.get('/coupons', controller.getCoupons);
-router.post('/coupons/check', controller.checkCoupon);
+router.post('/coupons/check', limits.couponLimiter, controller.checkCoupon);
 
 router.get('/trip-terms', controller.getTripTerms);
 
-router.post('/trip-interest', controller.createTripInterest);
+router.post('/trip-interest', limits.leadFormLimiter, controller.createTripInterest);
 
-router.post('/brochure-download', controller.downloadBroucher)
+router.post('/brochure-download', limits.leadFormLimiter, controller.downloadBroucher)
 
-router.post('/create-payment', controller.createPhonePePayment);
+router.post('/create-payment', limits.createPaymentLimiter, controller.createPhonePePayment);
 
-router.get('/payment-status/:merchantOrderId', controller.checkPhonePePaymentStatus);
+router.get('/payment-status/:merchantOrderId', limits.paymentStatusLimiter, controller.checkPhonePePaymentStatus);
 
 router.post('/webhook', controller.phonePeWebhook);
 
-router.post('/payment-success', controller.paymentSuccess);
+router.post('/payment-success', limits.receiptLimiter, controller.paymentSuccess);
 
 module.exports = router;

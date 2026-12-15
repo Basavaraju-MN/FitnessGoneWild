@@ -28,3 +28,4 @@ Thumbs.db
 # Archives / local artifacts
 *.7z
 *.zip
+apps/admin-server/sql/fulldb.sql

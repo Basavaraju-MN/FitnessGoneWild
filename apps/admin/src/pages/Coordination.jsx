@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { api, useApi } from '../api';
+import { api, useApi, useDataChange } from '../api';
 import { useAdmin } from '../context';
 import { date, label, money, today, whatsappLink } from '../format';
 import DataTable from '../components/DataTable';
@@ -140,6 +140,7 @@ export default function Coordination() {
     loadSelected(selectedId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
+  useDataChange(() => selectedId && loadSelected(selectedId)); // new booking / payment: update the open trip
 
   const all = data || [];
   const done = all.filter(isDone);

@@ -154,3 +154,246 @@
 .floating-social-link.phone:hover{background:#0954ab;box-shadow:0 14px 26px rgba(11,99,201,.38)}
 .floating-social-link.whatsapp:hover{background:#1ebe5b;box-shadow:0 16px 30px rgba(37,211,102,.45)}
 @media (prefers-reduced-motion:reduce){.floating-social-link.whatsapp::before{animation:none;opacity:.5}}
+
+/* Phones: inputs at 16px so iOS Safari does not zoom in when a field is tapped */
+@media (max-width:820px){input,select,textarea{font-size:16px!important}}
+/* Keyboard users can always see where they are */
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+
+/* ---------- Trip cards on phones: photo beside the details ----------
+   About half the height of the stacked card, so a long list of trips does
+   not need endless scrolling. Photo on the left; region, name, info and price
+   on the right; Brochure under the photo and Enquiry / Book Now beside it. */
+@media (max-width:620px){
+  .trek-card{display:grid;grid-template-columns:38% minmax(0,1fr);column-gap:12px;
+    grid-template-areas:'thumb region' 'thumb title' 'thumb info' 'thumb price' 'brochure actions';
+    grid-template-rows:auto auto auto minmax(0,1fr) auto;padding-bottom:12px;border-radius:16px}
+  .trek-card:hover{transform:none}
+  .trek-card .card-body{display:contents}
+  .trek-card .thumb{grid-area:thumb;aspect-ratio:auto;height:auto;min-height:0;align-self:stretch;border-radius:0 0 14px 0}
+  /* The whole photo, never cropped or stretched; empty space is filled
+     with a soft blurred copy of the same photo (::before, set above) */
+  .trek-card .thumb img,.trek-card .thumb img.fade-top{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:contain}
+  .trek-card .trek-slider-btn{display:none}
+  .trek-card .trek-slider-dots{bottom:6px}
+  .trek-card .thumb .tag{top:8px;left:8px;font-size:.56rem;padding:3px 7px}
+  .trek-card .card-region{grid-area:region;margin-top:12px;padding-right:12px;font-size:.58rem}
+  .trek-card .card-body>h3{grid-area:title;padding-right:12px;font-size:1.02rem;line-height:1.12;margin-top:2px;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .trek-card .card-region:empty+h3,.trek-card .card-body>h3:first-child{margin-top:12px}
+  .trek-card .card-blurb{display:none}
+  .trek-card .info{grid-area:info;margin:7px 0 0;padding-right:4px;gap:4px}
+  .trek-card .info span{font-size:.64rem;padding:2px 7px}
+  .trek-card .price-row{grid-area:price;align-self:end;padding:6px 12px 0 0}
+  .trek-card .price strong{font-size:1.05rem}
+  .trek-card .price small{font-size:.64rem}
+  .trek-card .brochure-btn{grid-area:brochure;align-self:stretch;width:auto;margin:10px 0 0 12px !important;padding:8px 6px !important;font-size:.74rem !important;border-radius:10px}
+  .trek-card .card-actions{grid-area:actions;margin:10px 12px 0 0;gap:6px}
+  .trek-card .card-actions button{padding:8px 4px;font-size:.76rem;border-radius:10px;white-space:nowrap}
+  #trips .content-grid,.content-grid{gap:14px}
+}
+
+/* ---------- Phone menu: a drawer from the right ----------
+   Slides in over a dimmed page (tap outside, ✕ or Esc closes it), above the
+   festive effects and the floating contact buttons. */
+.nav-drawer-head,.menu-backdrop{display:none}
+@media(max-width:820px){
+  .site-header.menu-open{z-index:100}
+  .menu-backdrop{display:block;position:fixed;inset:0;z-index:1;background:rgba(4,30,23,.55)}
+  .nav-links{display:flex;position:fixed;top:0;right:0;bottom:0;left:auto;z-index:2;
+    width:min(210px,56vw);height:100vh;height:100dvh;overflow-y:auto;
+    flex-direction:column;align-items:stretch;gap:0;
+    padding:10px 14px calc(18px + env(safe-area-inset-bottom));
+    background:#fff;box-shadow:-14px 0 34px rgba(0,0,0,.2);
+    transform:translateX(100%);visibility:hidden;transition:transform .25s ease,visibility 0s linear .25s}
+  .nav-links.open{display:flex;transform:none;visibility:visible;transition:transform .25s ease}
+  .nav-drawer-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:10px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+  .nav-drawer-head img{width:84px;height:40px;object-fit:contain}
+  .nav-drawer-close{display:grid;place-items:center;width:38px;height:38px;padding:0;border-radius:50%;background:var(--mist);color:var(--forest)}
+  .nav-drawer-close:hover{transform:none;box-shadow:none;background:var(--line);color:var(--forest)}
+  .nav-links a:not(.btn){display:block;padding:11px 2px;font-size:.95rem;border-bottom:1px solid var(--line)}
+  .nav-links a[aria-current='page']{color:#ce6c11}
+  .nav-links .btn{margin-top:16px;padding:11px;text-align:center;font-size:.88rem}
+}
+@media (prefers-reduced-motion:reduce){.nav-links,.nav-links.open{transition:none}}
+
+/* ---------- Hero on phones: the photo stays visible ----------
+   The top part is left clear (no text, no shade) so the photo shows; the
+   text sits at the bottom on a shade that darkens only behind it. */
+@media (max-width:640px){
+  .hero-inner{padding:clamp(100px,calc(24vw + 20px),140px) 18px 54px}
+  .hero-shade{background:linear-gradient(180deg,rgba(4,30,23,0) 0%,rgba(4,30,23,.15) 18%,rgba(4,30,23,.6) 40%,rgba(4,30,23,.88) 65%,rgba(4,30,23,.95) 100%)}
+  /* About half the screen: the subtitle line is left out on phones */
+  /* Headline on the left, with open space on the right */
+  .hero h1{font-size:1.42rem;line-height:1.1;max-width:60%;text-align:left}
+  .hero .eyebrow{max-width:60%}
+  .hero-inner{padding-left:16px}
+  .hero-sub{display:none}
+  .hero-actions{margin-top:14px}
+  .hero-facts{margin-top:14px;padding-top:10px}
+}
+
+/* ---------- Phones: buttons and text at phone size ----------
+   Smaller buttons (still at least 40px tall to tap) and smaller headings,
+   so the page reads like an app instead of a scaled-down desktop page. */
+@media (max-width:640px){
+  /* Hero: buttons as wide as their words, numbers smaller */
+  /* Buttons stacked on the left too, leaving the right side open */
+  .hero-actions{flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:8px;max-width:60%}
+  .hero-actions>a{flex:0 0 auto;min-height:36px;padding:7px 12px;font-size:.7rem;font-weight:700;border-width:1px}
+  .hero-facts strong{font-size:1.1rem}
+  .hero-facts span{font-size:.5rem}
+  /* Buttons */
+  .btn,button.btn{font-size:.85rem;padding:10px 18px}
+  .btn-lg{font-size:.88rem;padding:11px 20px}
+  .btn-sm{font-size:.8rem;padding:8px 14px}
+  .btn-ghost{padding:9px 16px}
+  .load-more-btn{font-size:.85rem;padding:10px 20px}
+  /* Section headings and spacing */
+  .section{padding:48px 16px}
+  .section-head{margin-bottom:24px}
+  .section-head h2{font-size:1.75rem}
+  .section-sub{font-size:.9rem;line-height:1.5;margin-top:8px}
+  .eyebrow{font-size:.64rem;letter-spacing:.14em}
+  .cta{padding:52px 18px}
+  .cta h2{font-size:1.75rem}
+  .cta p{font-size:.92rem;margin:10px 0 20px}
+}
+@media (max-width:640px){
+  /* Floating Instagram / Call / WhatsApp: smaller on phones */
+  .floating-socials{right:12px;bottom:14px;gap:10px}
+  .floating-social-link.instagram,.floating-social-link.phone,.floating-social-link.whatsapp{width:44px;height:44px}
+  .floating-social-link.instagram svg,.floating-social-link.phone svg,.floating-social-link.whatsapp svg{width:20px;height:20px}
+}
+@media (max-width:360px){
+  .hero h1{font-size:1.22rem}
+}
+
+/* ---------- Featured trips on phones: same buttons on every slide ----------
+   Two equal buttons side by side (they used to wrap onto two lines on some
+   slides only, so the slider jumped); narrow phones show "Enquire ↗". */
+@media (max-width:640px){
+  .featured-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;margin-top:16px}
+  .featured-actions>button{min-height:40px;padding:9px 8px;font-size:.8rem;white-space:nowrap;text-align:center}
+  .featured-counts{font-size:.76rem;gap:14px}
+  .featured-title{font-size:1.45rem;line-height:1.1;margin:2px 0 4px}
+  .featured-slide .trip-meta{font-size:.8rem}
+  .featured-blurb{font-size:.86rem;line-height:1.5;margin-top:6px;-webkit-line-clamp:3}
+  .featured-slide .trip-price{font-size:1.6rem;margin:10px 0 2px}
+  .featured-slide .trip-rank{font-size:.6rem;padding:4px 10px;margin-bottom:8px}
+  .featured-slide{gap:16px}
+  .featured-nav{margin-top:20px}
+}
+@media (max-width:420px){
+  .featured-actions .enquire-long{display:none}
+}
+
+/* ---------- "Why travel with us" on phones: two cards in a row ----------
+   Smaller, tighter cards so the section needs far less scrolling. */
+@media (max-width:640px){
+  .why-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .why-card{padding:14px 12px;border-radius:12px}
+  .why-card:hover{transform:none}
+  .why-icon{font-size:1.35rem;margin-bottom:8px}
+  .why-card h3{font-size:1rem;line-height:1.15;margin-bottom:6px}
+  .why-card p{font-size:.76rem;line-height:1.45}
+  .stats{margin-top:18px;padding:18px 12px;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:14px}
+  .stats strong{font-size:1.6rem}
+  .stats span{font-size:.62rem}
+}
+
+/* ---------- Reviews on phones: two in a row ----------
+   Compact cards; a long review is cut after a few lines so rows stay short. */
+@media (max-width:640px){
+  .review-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .review{padding:12px 11px;border-radius:12px}
+  .review:hover{transform:none}
+  .review .stars{font-size:.8rem;letter-spacing:1px}
+  .review blockquote{margin:6px 0 10px;font-size:.76rem;line-height:1.45;display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden}
+  .review figcaption strong{font-size:.8rem}
+  .review figcaption small{font-size:.68rem;line-height:1.3}
+}
+
+/* ---------- FAQ on phones: compact list ----------
+   One question per row (they open and close), but smaller text and tighter
+   rows so the whole list needs much less scrolling. */
+@media (max-width:640px){
+  .faq details{padding:0 14px;margin-bottom:8px;border-radius:12px}
+  .faq summary{font-size:.95rem;line-height:1.25;padding:12px 26px 12px 0}
+  .faq summary:after{top:8px;font-size:1.3rem}
+  .faq details p{padding-bottom:12px;font-size:.82rem;line-height:1.5}
+}
+
+/* ---------- Footer ---------- */
+.footer-brand-logo{display:block;width:134px;height:88px;padding:8px 12px;margin-bottom:12px;background:#F7F5EC;border-radius:12px;object-fit:contain}
+/* Phones: centred brand, then plain aligned link lists (trips in two
+   columns, Company and Reach us side by side), copyright kept clear of the
+   floating buttons on the right */
+@media (max-width:640px){
+  .site-footer{padding:28px 18px 22px}
+  .footer-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;
+    grid-template-areas:'brand brand' 'company contact'}
+  .footer-brand{grid-area:brand;display:flex;align-items:center;gap:12px;padding-bottom:18px;border-bottom:1px solid rgba(255,255,255,.12)}
+  .footer-brand-logo{width:64px;height:44px;padding:4px 6px;margin:0;border-radius:9px;flex:none}
+  .footer-brand-name h3{font-size:1.05rem;line-height:1.1}
+  .footer-brand-name p{font-size:.74rem;margin-top:2px;color:#9FBDB4}
+  .footer-brand .footer-note{display:none}
+  .footer-trips{display:none}
+  .footer-company{grid-area:company;padding-top:18px}
+  .footer-contact{grid-area:contact;padding-top:18px;min-width:0}
+  .site-footer h4{font-family:var(--body);font-size:.68rem;font-weight:700;letter-spacing:.14em;color:var(--amber);margin-bottom:10px}
+  .site-footer li{font-size:.8rem;line-height:1.3;margin-bottom:9px;overflow-wrap:anywhere}
+  .footer-trips ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
+  .footer-trips li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .footer-contact a[href^='mailto:']{font-size:.72rem;overflow-wrap:normal}
+  .copyright{margin-top:14px;padding:14px 64px 0 0;font-size:.68rem;text-align:left}
+}
+
+/* ---------- Featured trip + "Still deciding?" on phones: more compact ---------- */
+@media (max-width:640px){
+  .featured-slide{gap:12px}
+  .featured-slide .trip-thumb{aspect-ratio:16/9;max-height:190px;border-radius:14px}
+  .featured-slide .trip-rank{font-size:.56rem;padding:3px 9px;margin-bottom:6px}
+  .featured-slide .eyebrow{margin-bottom:4px}
+  .featured-title{font-size:1.15rem;line-height:1.15;margin:0 0 4px}
+  .featured-slide .trip-meta{font-size:.76rem;margin-top:2px}
+  .featured-blurb{font-size:.8rem;line-height:1.45;margin-top:4px;-webkit-line-clamp:2}
+  .featured-slide .trip-price{font-size:1.3rem;margin:8px 0 0}
+  .featured-slide .trip-price small{font-size:.72rem}
+  .featured-counts{font-size:.7rem;margin-top:6px}
+  .featured-actions{margin-top:12px}
+  .featured-actions>button{min-height:36px;padding:7px 8px;font-size:.76rem}
+  .featured-nav{margin-top:14px;gap:10px}
+  .featured-arrow{width:34px;height:34px;font-size:1.2rem}
+
+  .cta{padding:36px 16px}
+  .cta h2{font-size:1.3rem;line-height:1.15}
+  .cta p{font-size:.82rem;line-height:1.5;margin:8px 0 16px}
+  .cta-actions{gap:8px;flex-wrap:nowrap}
+  .cta-actions>a{flex:1 1 0;min-width:0;justify-content:center;text-align:center;white-space:nowrap}
+  .cta-actions .btn-lg{padding:10px 8px;font-size:.76rem}
+  .cta-actions .btn-ghost{padding:9px 8px;font-size:.76rem}
+}
+@media (max-width:360px){
+  .cta-actions .btn-lg,.cta-actions .btn-ghost{padding:9px 4px;font-size:.74rem}
+  .cta-actions .cta-long{display:none}
+}
+
+/* ---------- Phones: narrower menu drawer + hero numbers as a glass strip ---------- */
+@media (max-width:640px){
+  .nav-links{width:min(172px,48vw);padding:8px 12px calc(14px + env(safe-area-inset-bottom))}
+  .nav-drawer-head img{width:68px;height:34px}
+  .nav-drawer-close{width:32px;height:32px}
+  .nav-drawer-close svg{width:16px;height:16px}
+  .nav-links a:not(.btn){padding:9px 2px;font-size:.84rem}
+  .nav-links .btn{margin-top:12px;padding:9px;font-size:.78rem}
+
+  /* 25 / 4.9 / 300+ / 0: one tidy row in a see-through box, a thin line
+     between them, number on top and its label under it on up to two lines */
+  .hero-facts{gap:0;margin-top:16px;padding:8px 2px;border:1px solid rgba(255,255,255,.18);border-radius:12px;
+    background:rgba(4,30,23,.38);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  .hero-facts li{text-align:center;padding:0 4px}
+  .hero-facts li+li{border-left:1px solid rgba(255,255,255,.18)}
+  .hero-facts strong{font-size:1rem;margin-bottom:3px}
+  .hero-facts span{font-size:.5rem;letter-spacing:.05em;line-height:1.25;color:#DCE7E2}
+}

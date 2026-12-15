@@ -252,13 +252,27 @@ exports.checkPaymentStatus = async (merchantOrderId) => {
 
   const state = response.state;
   let status = getPaymentStatus(state);
+  let responseMessage = response.responseMessage;
+  const alreadySuccess =
+    String(transaction.status || '').toUpperCase() === 'SUCCESS';
 
-  // 4. Do not downgrade an already successful transaction.
+  // 4. A payment only counts if PhonePe collected the exact
+  // amount we asked for (both are in paise). Anything else is
+  // refused and left for the team to check by hand.
   if (
-    String(transaction.status || '').toUpperCase() ===
-      'SUCCESS' &&
-    status !== 'SUCCESS'
+    status === 'SUCCESS' &&
+    !alreadySuccess &&
+    Number(response.amount) !== Number(transaction.amount)
   ) {
+    console.error(
+      `PhonePe amount mismatch for ${merchantOrderId}: expected ${transaction.amount}, PhonePe reported ${response.amount}`
+    );
+    status = 'FAILED';
+    responseMessage = `AMOUNT_MISMATCH: expected ${transaction.amount}, paid ${response.amount}`;
+  }
+
+  // 5. Do not downgrade an already successful transaction.
+  if (alreadySuccess && status !== 'SUCCESS') {
     status = 'SUCCESS';
   }
 
@@ -268,7 +282,7 @@ exports.checkPaymentStatus = async (merchantOrderId) => {
     status,
     phonepeState: state,
     responseCode: response.responseCode,
-    responseMessage: response.responseMessage,
+    responseMessage,
     phonepeOrderId: response.orderId,
     transactionId: response.transactionId,
     providerReferenceId: response.providerReferenceId,
@@ -299,6 +313,18 @@ exports.processWebhook = async ({
   authorization,
   rawBody,
 }) => {
+  const username = process.env.PHONEPE_WEBHOOK_USERNAME;
+  const password = process.env.PHONEPE_WEBHOOK_PASSWORD;
+
+  // Without these the check below would compare against a hash
+  // anyone can work out, so refuse every webhook instead.
+  if (!username || !password) {
+    console.error(
+      'PhonePe webhook refused: PHONEPE_WEBHOOK_USERNAME / PHONEPE_WEBHOOK_PASSWORD are not set'
+    );
+    throw new Error('Invalid PhonePe webhook');
+  }
+
   if (!authorization) {
     throw new Error(
       'PhonePe Authorization header missing'
@@ -315,15 +341,15 @@ exports.processWebhook = async ({
 
   try {
     callback = phonePeClient.validateCallback(
-      process.env.PHONEPE_WEBHOOK_USERNAME,
-      process.env.PHONEPE_WEBHOOK_PASSWORD,
+      username,
+      password,
       authorization,
       rawBody
     );
   } catch (error) {
     console.error(
       'PhonePe callback validation failed:',
-      error
+      error?.message || error
     );
 
     throw new Error('Invalid PhonePe webhook');
@@ -331,59 +357,38 @@ exports.processWebhook = async ({
 
   const payload = callback.payload || {};
 
-  const merchantOrderId = payload.orderId;
+  // payload.orderId is PhonePe's own id; ours is merchantOrderId.
+  const merchantOrderId =
+    payload.merchantOrderId ||
+    payload.originalMerchantOrderId ||
+    payload.orderId;
   const state = payload.state;
+
+  let requestBody = null;
+  try {
+    requestBody = JSON.parse(rawBody);
+  } catch {
+    // Keep the log row even if the body is not JSON.
+  }
 
   const webhookId =
     await paymentDbOps.insertWebhookLog({
       merchantOrderId,
       eventType: callback.type || callback.event,
-      authorization,
-      requestBody: JSON.parse(rawBody),
+      // Never store the Authorization header: it is a fixed
+      // credential that would let anyone call this webhook.
+      authorization: null,
+      requestBody,
       paymentStatus: state,
       signatureValid: true,
       processingStatus: 'RECEIVED',
     });
 
   try {
-    let status = getPaymentStatus(state);
-
-    // Get transaction and saved booking details.
-    const transaction =
-      await paymentDbOps.getTransactionByOrderId(
-        merchantOrderId
-      );
-
-    if (!transaction) {
-      throw new Error(
-        `Transaction not found: ${merchantOrderId}`
-      );
-    }
-
-    // Preserve a successful transaction.
-    if (
-      String(transaction.status || '').toUpperCase() ===
-        'SUCCESS' &&
-      status !== 'SUCCESS'
-    ) {
-      status = 'SUCCESS';
-    }
-
-    // Update transaction with PhonePe callback data.
-    await paymentDbOps.updateTransactionStatus({
-      merchantOrderId,
-      status,
-      phonepeState: state,
-      responseCode: payload.responseCode,
-      responseMessage: payload.responseMessage,
-      phonepeOrderId: payload.orderId,
-      transactionId: payload.transactionId,
-      providerReferenceId: payload.providerReferenceId,
-      paymentMethod: payload.paymentInstrument?.type,
-      paymentTimestamp: payload.paymentTimestamp,
-    });
-
-    await recordBooking(merchantOrderId, status);
+    // The webhook only tells us to look. The payment state and
+    // amount always come from PhonePe's own order status API.
+    const result =
+      await exports.checkPaymentStatus(merchantOrderId);
 
     await paymentDbOps.updateWebhookLog(
       webhookId,
@@ -394,8 +399,8 @@ exports.processWebhook = async ({
     return {
       success: true,
       merchantOrderId,
-      status,
-      state,
+      status: result.status,
+      state: result.phonepeState,
     };
   } catch (error) {
     await paymentDbOps.updateWebhookLog(
