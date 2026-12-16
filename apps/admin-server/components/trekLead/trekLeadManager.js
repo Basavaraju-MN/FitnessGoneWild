@@ -351,6 +351,19 @@ async function collectBalance(admin, bookingId, body = {}) {
   const id = Number(bookingId);
   if (!Number.isInteger(id) || id < 1) throw notFound('Booking not found');
   await assertMyBooking(admin, id);
+  return paymentLink(admin, id, body);
+}
+
+// Office (Bookings / Batches / Coordination → Collect balance): the same
+// PhonePe link, sent to the customer on WhatsApp from the admin portal
+async function officePaymentLink(admin, bookingId, body = {}) {
+  await ensureSchema();
+  const id = Number(bookingId);
+  if (!Number.isInteger(id) || id < 1) throw notFound('Booking not found');
+  return paymentLink(admin, id, body);
+}
+
+async function paymentLink(admin, id, body) {
   try {
     const order = await balancePayment.create({
       bookingId: id,
@@ -364,7 +377,7 @@ async function collectBalance(admin, bookingId, body = {}) {
       order.checkoutUrl,
       '— The Fitness Gone Wild',
     ].join('\n');
-    return { merchantOrderId: order.merchantOrderId, checkoutUrl: order.checkoutUrl, amount: order.amount, message };
+    return { merchantOrderId: order.merchantOrderId, checkoutUrl: order.checkoutUrl, amount: order.amount, message, phone: booking.customer_phone || '' };
   } catch (error) {
     if (error.status === 400 || error.status === 404) throw new HttpError(error.status, error.message);
     console.error('PhonePe balance payment:', error?.message || error, error?.data || '');
@@ -376,10 +389,19 @@ async function collectBalance(admin, bookingId, body = {}) {
 // Has the customer paid? Verified with PhonePe; once paid the balance is
 // added to the booking automatically
 async function collectionStatus(admin, merchantOrderId) {
+  return paymentLinkStatus(admin, merchantOrderId, true);
+}
+
+// Office: has the customer paid the link sent from the admin portal?
+async function officePaymentLinkStatus(admin, merchantOrderId) {
+  return paymentLinkStatus(admin, merchantOrderId, false);
+}
+
+async function paymentLinkStatus(admin, merchantOrderId, onlyMine) {
   await ensureSchema();
   const found = await balancePayment.orderDetails(String(merchantOrderId || ''));
   if (!found?.details.bookingId) throw notFound('Payment not found');
-  await assertMyBooking(admin, Number(found.details.bookingId));
+  if (onlyMine) await assertMyBooking(admin, Number(found.details.bookingId));
   const { status, amount, booking } = await balancePayment.check(found.transaction.merchant_order_id);
   return {
     status,
@@ -570,6 +592,8 @@ module.exports = {
   collectBalance,
   recordCash,
   collectionStatus,
+  officePaymentLink,
+  officePaymentLinkStatus,
   dashboard,
   parseGuideIds,
   setTripGuides,

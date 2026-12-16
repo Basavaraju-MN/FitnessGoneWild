@@ -12,6 +12,9 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const { StandardCheckoutPayRequest } = require('@phonepe-pg/pg-sdk-node');
 
+// How long a balance payment link stays open (seconds)
+const LINK_OPEN_SECONDS = 60 * 60;
+
 const { executeQuery } = require('../../db/connection');
 const paymentDbOps = require('../../db/paymentDbops');
 
@@ -121,6 +124,9 @@ async function create({ bookingId, collectedBy, returnUrl, amount: wanted }) {
     .merchantOrderId(merchantOrderId)
     .amount(amountInPaise)
     .redirectUrl(redirectUrl)
+    // The link is often sent on WhatsApp and opened later: keep it open for
+    // 1 hour (PhonePe's longest; its default is 20 minutes)
+    .expireAfter(LINK_OPEN_SECONDS)
     .build();
   let response;
   try {
