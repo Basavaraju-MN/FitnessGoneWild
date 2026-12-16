@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { label } from '../format';
 import SearchSelect from './SearchSelect';
 
@@ -29,6 +30,8 @@ export function ToastProvider({ children }) {
 export const useToast = () => useContext(ToastContext);
 
 /* ---------- Modal ---------- */
+let openModals = 0;
+
 export function Modal({ title, onClose, children, footer, wide }) {
   const backdrop = useRef(null);
 
@@ -43,7 +46,19 @@ export function Modal({ title, onClose, children, footer, wide }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  return (
+  // The page behind does not scroll while a pop-up is open (several can be open)
+  useEffect(() => {
+    openModals += 1;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      openModals -= 1;
+      if (openModals === 0) document.body.style.overflow = '';
+    };
+  }, []);
+
+  // Drawn straight on the page (not inside the table row or card it was opened
+  // from), so on phones nothing on the page can cover or cut it
+  return createPortal(
     <div className="modalbg" ref={backdrop} onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-label={title}>
         <div className="modalhead">
@@ -53,7 +68,8 @@ export function Modal({ title, onClose, children, footer, wide }) {
         {children}
         {footer && <div className="modalfoot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -119,6 +135,11 @@ export function Field({ field, value, values, onChange }) {
     value: value ?? '',
     onChange: (event) => onChange(event.target.value),
   };
+
+  // Anything else drawn inside the form (render gets the current values)
+  if (field.type === 'custom') {
+    return <div className={`field ${field.full ? 'full' : ''}`}>{field.render(values)}</div>;
+  }
 
   // Read-only line of text inside a form
   if (field.type === 'info') {

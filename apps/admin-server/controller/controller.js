@@ -163,6 +163,9 @@ exports.updateOfficeExpense = leadAction((req) => expenseManager.updateOfficeExp
 exports.deleteOfficeExpense = leadAction((req) => expenseManager.deleteOfficeExpense(req.admin, req.params.id), 'Expense deleted');
 exports.getExpenseReceipt = (req, res, next) => expenseManager.officeReceipt(res, req.params.id).catch(next);
 exports.getLeadCollection = leadAction((req) => trekLeadManager.collectionStatus(req.admin, req.params.orderId), 'Payment status fetched');
+// Office: PhonePe link for a booking's balance, sent to the customer on WhatsApp
+exports.createPaymentLink = leadAction((req) => trekLeadManager.officePaymentLink(req.admin, req.params.id, req.body || {}), 'Payment link created');
+exports.getPaymentLink = leadAction((req) => trekLeadManager.officePaymentLinkStatus(req.admin, req.params.orderId), 'Payment status fetched');
 
 /* =====================================================================
    PACKAGES & TRIPS

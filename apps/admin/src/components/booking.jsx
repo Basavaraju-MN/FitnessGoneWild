@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { api } from '../api';
 import { useAdmin } from '../context';
 import { date, dateTime, label, money, whatsappLink } from '../format';
-import { FormModal, Modal, Pill, useToast } from './ui';
+import { Field, FormModal, Modal, Pill, useToast } from './ui';
 import { useInvoiceActions } from './invoiceActions';
 import SearchSelect from './SearchSelect';
 
@@ -581,67 +581,189 @@ export function NewBookingModal({ departureId, onClose, onSaved }) {
   );
 }
 
-/* ---------- Record a balance payment ---------- */
+/* ---------- Collect balance (office) ----------
+ * Balance card, then two ways:
+ *   📲 Send payment link: a PhonePe page for the amount (open 1 hour) sent on
+ *      WhatsApp; once the customer pays, the balance updates by itself
+ *   ✍️ Record received: cash / UPI the customer already sent us
+ */
 export function PaymentModal({ booking, onClose, onSaved }) {
   const toast = useToast();
   const balance = Number(booking.balance_amount);
+  const [mode, setMode] = useState('link'); // link | record
+  const [amount, setAmount] = useState(booking.balance_amount);
+  const [values, setValues] = useState({ method: 'upi', reference: '', paid_at: '', mark_completed: true, note: '' });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const set = (name) => (value) => setValues((v) => ({ ...v, [name]: value }));
 
-  // Does this amount clear the whole balance?
-  const clears = (values) => Number(values.amount) + 0.009 >= balance;
+  // Link: idle | creating | waiting | paid
+  const [linkState, setLinkState] = useState('idle');
+  const [link, setLink] = useState(null); // { merchantOrderId, checkoutUrl, message, phone, amount }
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+
+  const clears = Number(amount) + 0.009 >= balance;
+  const amountHint = !(Number(amount) > 0)
+    ? 'Enter the amount'
+    : Number(amount) > balance + 0.009
+      ? `⚠ More than the balance of ${money(balance)}`
+      : clears ? 'The full balance' : `${money(Math.max(0, balance - Number(amount)))} will still be due`;
+
+  const sendLink = async () => {
+    const wanted = Number(amount);
+    if (!(wanted > 0) || wanted > balance + 0.009) return toast('Enter an amount up to the balance', 'error');
+    // Opened on the click, filled in when the link is ready (browsers block later windows)
+    const win = window.open('', '_blank');
+    setLinkState('creating');
+    try {
+      const { data } = await api(`/bookings/${booking.id}/payment-link`, { method: 'POST', body: { amount: wanted } });
+      setLink(data);
+      setLinkState('waiting');
+      const url = whatsappLink(data.phone || booking.customer_phone, data.message);
+      if (win) win.location.href = url;
+      else window.open(url, '_blank');
+    } catch (err) {
+      win?.close();
+      setLinkState('idle');
+      toast(err.message, 'error');
+    }
+    return undefined;
+  };
+
+  // Waiting for the customer: ask every 5 seconds whether PhonePe got the money
+  useEffect(() => {
+    if (linkState !== 'waiting' || !link) return undefined;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const { data } = await api(`/payment-links/${encodeURIComponent(link.merchantOrderId)}`);
+        if (stop) return;
+        if (data.status === 'SUCCESS') {
+          setLinkState('paid');
+          toast(`${money(data.amount)} received online · ${booking.booking_ref}`);
+          onSavedRef.current?.();
+        } else if (data.status === 'FAILED') {
+          setLinkState('idle');
+          setLink(null);
+          toast("The customer's payment failed or the link expired. Send a new link.", 'error');
+        }
+      } catch {
+        // network blip: try again on the next tick
+      }
+    };
+    const timer = setInterval(tick, 5000);
+    return () => { stop = true; clearInterval(timer); };
+  }, [linkState, link, booking.booking_ref, toast]);
+
+  const copyMessage = async () => {
+    try {
+      await navigator.clipboard.writeText(link.message);
+      toast('Message with the link copied');
+    } catch {
+      toast(link.checkoutUrl);
+    }
+  };
+
+  const record = async (event) => {
+    event.preventDefault();
+    if (mode !== 'record') return;
+    setSaving(true);
+    setError('');
+    try {
+      const { data } = await api(`/bookings/${booking.id}/payments`, { method: 'POST', body: { ...values, amount } });
+      toast(
+        data.status === 'completed'
+          ? `Payment recorded · ${booking.booking_ref} is fully paid and completed`
+          : Number(data.balance) > 0
+            ? `Payment recorded · balance ${money(data.balance)} left`
+            : `Payment recorded · ${booking.booking_ref} is fully paid`
+      );
+      onSaved?.();
+    } catch (err) {
+      setError(err.message);
+      setSaving(false);
+    }
+  };
+
+  const linkLocked = linkState !== 'idle';
 
   return (
-    <FormModal
-      title={`Collect balance · ${booking.booking_ref}`}
-      submitLabel="Record payment"
-      initial={{ amount: booking.balance_amount, method: 'upi', mark_completed: true }}
-      fields={[
-        {
-          name: 'summary',
-          label: 'Booking',
-          type: 'info',
-          full: true,
-          text: `${booking.customer_name || ''} · ${booking.trip_name || ''} · Total ${money(booking.amount)} · Paid ${money(booking.amount_paid)} · Balance ${money(balance)}`,
-        },
-        {
-          name: 'amount',
-          label: 'Amount received (₹)',
-          type: 'number',
-          min: 0,
-          step: '0.01',
-          required: true,
-          hint: (values) =>
-            clears(values)
-              ? `Clears the full balance of ${money(balance)}`
-              : `Balance after this: ${money(Math.max(0, balance - Number(values.amount || 0)))}`,
-        },
-        { name: 'method', label: 'Method', type: 'select', options: PAYMENT_METHODS, required: true },
-        { name: 'reference', label: 'Reference', placeholder: 'UPI / transaction ID' },
-        { name: 'paid_at', label: 'Paid on', type: 'date', hint: 'Leave empty for today' },
-        {
-          name: 'mark_completed',
-          label: 'Mark booking as Completed',
-          type: 'checkbox',
-          full: true,
-          hint: (values) =>
-            clears(values)
-              ? 'The booking is fully paid, so it will be closed as Completed.'
-              : 'Only applies once the full balance is paid.',
-        },
-        { name: 'note', label: 'Note', type: 'textarea', full: true },
-      ]}
-      onClose={onClose}
-      onSubmit={async (values) => {
-        const { data } = await api(`/bookings/${booking.id}/payments`, { method: 'POST', body: values });
-        toast(
-          data.status === 'completed'
-            ? `Payment recorded · ${booking.booking_ref} is fully paid and completed`
-            : Number(data.balance) > 0
-              ? `Payment recorded · balance ${money(data.balance)} left`
-              : `Payment recorded · ${booking.booking_ref} is fully paid`
-        );
-        onSaved?.();
-      }}
-    />
+    <Modal title={`Collect balance · ${booking.booking_ref}`} onClose={onClose}>
+      <form className="paybox" onSubmit={record}>
+        <div className="paybox-summary">
+          <div className="paybox-who">
+            <b>{booking.customer_name || 'Customer'}</b>
+            <span className="muted">{booking.trip_name || ''}</span>
+            <span className="muted">Total {money(booking.amount)} · Paid {money(booking.amount_paid)}</span>
+          </div>
+          <div className="paybox-due">
+            <small>Balance due</small>
+            <b>{money(balance)}</b>
+          </div>
+        </div>
+
+        <div className="collect-modes" role="tablist" aria-label="How is the customer paying?">
+          <button type="button" role="tab" aria-selected={mode === 'link'} className={mode === 'link' ? 'active' : ''} onClick={() => setMode('link')}>
+            📲 Send link
+          </button>
+          <button type="button" role="tab" aria-selected={mode === 'record'} className={mode === 'record' ? 'active' : ''} onClick={() => setMode('record')} disabled={linkState === 'waiting' || linkState === 'creating'}>
+            ✍️ Record received
+          </button>
+        </div>
+
+        <div className="field paybox-amount">
+          <label htmlFor="pay-amount">{mode === 'link' ? 'Amount to ask for (₹)' : 'Amount received (₹)'}</label>
+          <input id="pay-amount" type="number" min="0" step="0.01" required value={amount ?? ''} disabled={mode === 'link' && linkLocked} onChange={(e) => setAmount(e.target.value)} />
+          <small>{amountHint}</small>
+        </div>
+
+        {mode === 'link' ? (
+          <div className="paybox-link">
+            {linkState === 'paid' ? (
+              <div className="paylink-status paid">✓ {money(link?.amount)} paid online · the booking is updated</div>
+            ) : linkState === 'waiting' ? (
+              <>
+                <div className="paylink-status"><span className="collect-spinner" aria-hidden="true" /> Link sent · waiting for {booking.customer_name || 'the customer'} to pay {money(link.amount)}…</div>
+                <div className="paylink-actions">
+                  <a className="btn alt" href={whatsappLink(link.phone || booking.customer_phone, link.message)} target="_blank" rel="noreferrer">Open WhatsApp again</a>
+                  <button type="button" className="btn alt" onClick={copyMessage}>Copy message</button>
+                </div>
+                <p className="muted paybox-note">You can close this. The payment is added to the booking by itself when the customer pays.</p>
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn paylink-send" onClick={sendLink} disabled={linkState === 'creating'}>
+                  {linkState === 'creating' ? 'Creating link…' : `Send ${Number(amount) > 0 ? `${money(amount)} ` : ''}link on WhatsApp`}
+                </button>
+                <p className="muted paybox-note">Opens WhatsApp with a PhonePe payment link for the customer. The link stays open for 1 hour, and the balance updates by itself once they pay.</p>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="paybox-record">
+            <div className="form">
+              <Field field={{ name: 'method', label: 'Method', type: 'select', options: PAYMENT_METHODS, required: true }} value={values.method} values={values} onChange={set('method')} />
+              <Field field={{ name: 'reference', label: 'Reference', placeholder: 'UPI / transaction ID' }} value={values.reference} values={values} onChange={set('reference')} />
+              <Field field={{ name: 'paid_at', label: 'Paid on', type: 'date', hint: 'Leave empty for today' }} value={values.paid_at} values={values} onChange={set('paid_at')} />
+              <Field field={{ name: 'note', label: 'Note', placeholder: 'Optional' }} value={values.note} values={values} onChange={set('note')} />
+              <Field
+                field={{ name: 'mark_completed', label: 'Mark booking as Completed', type: 'checkbox', full: true, hint: clears ? 'Fully paid, so the booking will be closed as Completed.' : 'Only applies once the full balance is paid.' }}
+                value={values.mark_completed}
+                values={values}
+                onChange={set('mark_completed')}
+              />
+            </div>
+            {error && <div className="form-error">{error}</div>}
+          </div>
+        )}
+
+        <div className="modalfoot">
+          <button type="button" className="btn alt" onClick={onClose}>{linkState === 'paid' ? 'Done' : 'Close'}</button>
+          {mode === 'record' && <button className="btn" disabled={saving}>{saving ? 'Saving…' : 'Record payment'}</button>}
+        </div>
+      </form>
+    </Modal>
   );
 }
 

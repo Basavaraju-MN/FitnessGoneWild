@@ -142,6 +142,8 @@ router.delete('/commission-payouts/:id', can('commissions'), controller.deleteGu
 // Deletes the booking and its payments everywhere: needs Bookings and Payments
 router.delete('/bookings/:id', can('bookings'), can('payments'), controller.deleteBooking);
 router.post('/bookings/:id/payments', can('bookings'), controller.addBookingPayment);
+router.post('/bookings/:id/payment-link', can('bookings'), controller.createPaymentLink);
+router.get('/payment-links/:orderId', can('bookings'), controller.getPaymentLink);
 router.post('/bookings/:id/invoice', can('bookings'), controller.getInvoiceLink);
 router.get('/bookings/:id/invoice.pdf', can('bookings'), controller.getInvoicePdf);
 router.get('/bookings/:id/invoices', can('bookings'), controller.getInvoices);
