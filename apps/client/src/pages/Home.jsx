@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import Header, { scrollToSection } from '../components/layout/Header';
@@ -12,10 +12,15 @@ import Reviews from '../components/home/Reviews';
 import FAQ from '../components/home/FAQ';
 import ContactCTA from '../components/home/ContactCTA';
 
-import TrekDetails from '../components/treks/TrekDetails';
 import { getTrekBySlug } from '../api/treks';
 import { tripPath } from '../utils/tripPricing';
 import { seoTitle } from '../utils/tripSeo';
+
+// The trip page is downloaded separately, so the home page starts faster.
+// A trip link starts it at once (alongside the trip's data); on the home page
+// it is fetched shortly after loading, so opening a trip does not wait.
+const loadTrekDetails = () => import('../components/treks/TrekDetails');
+const TrekDetails = lazy(loadTrekDetails);
 
 const HOME_TITLE = 'Weekend Treks & Trips from Bangalore | The Fitness Gone Wild';
 
@@ -29,6 +34,17 @@ export default function Home() {
   const navigate = useNavigate();
   // /treks/<slug> or /trips/<slug>: that trip's page (a link anyone can open)
   const { slug } = useParams();
+  if (slug) loadTrekDetails();
+  useEffect(() => {
+    let timer;
+    const later = () => { timer = window.setTimeout(loadTrekDetails, 1500); };
+    if (document.readyState === 'complete') later();
+    else window.addEventListener('load', later, { once: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('load', later);
+    };
+  }, []);
 
   // Header link: leave the trek page (if open) and go to the section
   const handleNavigate = (id) => {
@@ -170,10 +186,12 @@ export default function Home() {
 
         {selectedTrek ? (
 
-          <TrekDetails
-            trek={selectedTrek}
-            onBack={handleBack}
-          />
+          <Suspense fallback={<section className="section trek-link-state"><p>Loading trip…</p></section>}>
+            <TrekDetails
+              trek={selectedTrek}
+              onBack={handleBack}
+            />
+          </Suspense>
 
         ) : slug ? (
 
