@@ -55,20 +55,23 @@ function trekPage(clientDist) {
     try {
       const base = siteUrl(req);
       const word = isTrek(trek) ? 'trek' : 'trip';
-      // Departure cities (for "from Bangalore" in the title), as on the website
-      const placed = await require('../components/trekDetails').withPlaces([trek]).then((list) => list[0]).catch(() => null);
+      // Everything below needs only the trip: asked of the database at the
+      // same time, not one after another (the page reaches phones sooner)
+      const [placed, cover, dates, biz] = await Promise.all([
+        // Departure cities (for "from Bangalore" in the title), as on the website
+        require('../components/trekDetails').withPlaces([trek]).then((list) => list[0]).catch(() => null),
+        coverPath(trek),
+        dbops.getTrekDates(trek.id).catch(() => []),
+        business(base),
+      ]);
       if (placed?.departure_cities) trek.departure_cities = placed.departure_cities;
       const includeList = String(trek.includes || '').split('||').map((s) => plain(s)).filter(Boolean);
       // Title and search snippet with the words people search (utils/tripSeo.js)
       const title = seoTitle(trek);
       const description = seoDescription(trek, includeList);
-      const image = `${base}${await coverPath(trek)}`;
+      const image = `${base}${cover}`;
       const url = `${base}${pagePath}`;
       const price = fromPrice(trek);
-      const [dates, biz] = await Promise.all([
-        dbops.getTrekDates(trek.id).catch(() => []),
-        business(base),
-      ]);
       const openDates = dates.filter((d) => d.status !== 'full');
       // Quick answers: exactly the ones the trek page shows (TrekDetails.jsx,
       // client utils/tripSeo.js), as Google wants FAQ data to match the page
@@ -108,6 +111,10 @@ function trekPage(clientDist) {
       };
 
       const head = [
+        // The website asks /api/trek for this trip as soon as it starts: the
+        // browser fetches it now, while the site's script is still downloading
+        // (same address and credentials as getTrekBySlug in the client)
+        `<link rel="preload" as="fetch" href="/api/trek?slug=${esc(encodeURIComponent(String(req.params.slug || '')))}" crossorigin="use-credentials" />`,
         ...shareTags({ title, description, image, url }),
         jsonLd({
           '@context': 'https://schema.org',

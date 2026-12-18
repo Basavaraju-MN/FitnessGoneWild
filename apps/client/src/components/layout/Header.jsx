@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X } from 'lucide-react';
+import { ChevronLeft, Menu, X } from 'lucide-react';
 
 // Scroll to a home-page section ("top" = page top); the sticky header is
 // allowed for by scroll-padding-top in global.css
@@ -31,6 +31,16 @@ export default function Header({ onNavigate }) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+
+  // Back button (left of the logo) on every page but the home page: the
+  // previous page on this site, or the home page when the visitor arrived
+  // straight on this one (a shared link, an Instagram ad)
+  const showBack = location.pathname !== '/';
+  const goBack = () => {
+    setOpen(false);
+    if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+    else navigate('/');
+  };
 
   const go = (event, id) => {
     event.preventDefault();
@@ -70,7 +80,13 @@ export default function Header({ onNavigate }) {
 
   return (
     <header className={`site-header ${open ? 'menu-open' : ''}`} ref={headerRef}>
-      <nav className="nav" aria-label="Main navigation">
+      <nav className={`nav${showBack ? ' has-back' : ''}`} aria-label="Main navigation">
+        {showBack && (
+          <button type="button" className="nav-back" aria-label="Go back" onClick={goBack}>
+            <ChevronLeft size={26} strokeWidth={2.4} />
+          </button>
+        )}
+
         <a className="brand" href="/#top" onClick={(event) => go(event, 'top')}>
           <img className="brand-logo" src="/images/logo-330.webp" alt="The Fitness Gone Wild" />
         </a>
