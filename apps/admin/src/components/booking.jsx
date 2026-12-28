@@ -858,6 +858,213 @@ export function RefundModal({ bookingId, mode: preferredMode, onClose, onSaved }
   );
 }
 
+/* ---------- Cancel people (booked 2, one drops out) ----------
+ * Simple on purpose: how many cancel, the refund, how it goes back.
+ * Cancelling alone keeps the balance as it is (the cancelled people's part is
+ * kept as the cancellation charge). A refund comes off the balance; only the
+ * part above the balance goes back to the customer as money.
+ * priceWith / priceWithout: what one person pays on this booking, without GST.
+ */
+function CancelPeopleModal({ booking, priceWith, priceWithout, gstPercent, canRefund, onClose, onSaved }) {
+  const toast = useToast();
+  const info = booking.refundInfo || {};
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const people = Number(booking.people) || 0;
+  const bookedWith = Number(booking.with_transport_people) || 0;
+  const bookedWithout = Number(booking.without_transport_people) || 0;
+  const mixed = bookedWith > 0 && bookedWithout > 0;
+  const netPaid = Number(info.refundable) || 0; // paid, minus refunds already given
+  const netTotal = r2(Number(booking.amount) - (Number(booking.amount_paid) - netPaid));
+  const percent = info.cancelPolicyPercent ?? 100;
+  const gst = 1 + (Number(gstPercent) || 0) / 100;
+  const balanceNow = r2(Math.max(0, netTotal - netPaid)); // what the customer still owes today
+
+  // A booking with price options ("2 × Bangalore to Bangalore"): people cancel from each option
+  const tickets = booking.tickets || [];
+  const hasTickets = tickets.length > 0;
+  // Nothing is picked at the start: the admin types how many cancel
+  const [ticketCounts, setTicketCounts] = useState({});
+  const ticketCount = (t) => Math.min(Number(t.people) || 0, Math.max(0, Math.floor(Number(ticketCounts[t.id]) || 0)));
+  const [cancelWith, setCancelWith] = useState(0);
+  const [cancelWithout, setCancelWithout] = useState(0);
+  const [refundTyped, setRefundTyped] = useState(''); // empty = no refund: the balance stays as it is
+  const [how, setHow] = useState(info.canPhonePe ? 'phonepe' : 'manual');
+  const [method, setMethod] = useState('upi');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const cancelled = hasTickets ? tickets.reduce((s, t) => s + ticketCount(t), 0) : cancelWith + cancelWithout;
+  const left = people - cancelled;
+  // The cancelled people's part, and the price of the people still going
+  const shareNoGst = hasTickets
+    ? tickets.reduce((s, t) => s + ticketCount(t) * (Number(t.price) || 0), 0)
+    : cancelWith * priceWith + cancelWithout * priceWithout;
+  const share = r2(Math.min(netTotal, shareNoGst * gst));
+  const policyAmount = r2((share * percent) / 100); // only a hint: nothing is filled in
+
+  // Cancelling alone does not change the balance. The refund typed comes off the
+  // balance; whatever is above the balance goes back to the customer as money.
+  const refund = r2(Math.max(0, Number(refundTyped) || 0));
+  const maxRefund = netTotal; // the balance + everything paid
+  const offBalance = r2(Math.min(refund, balanceNow));
+  const moneyBack = r2(refund - offBalance);
+  const newBalance = r2(balanceNow - offBalance);
+  const finalAmount = r2(Math.max(0, netTotal - refund));
+
+  const pickCount = (setter, max) => (event) => {
+    setter(Math.min(max, Math.max(0, Math.floor(Number(event.target.value) || 0))));
+  };
+
+  const save = async (event) => {
+    event.preventDefault();
+    setError('');
+    if (cancelled < 1) return setError('Choose how many people are cancelling');
+    if (left < 1) return setError('Everyone is cancelling: change the booking status to Cancelled instead');
+    if (refund > maxRefund + 0.009) return setError(`The refund can be at most ${money(maxRefund)}`);
+    if (moneyBack > 0 && !canRefund) {
+      return setError(`${money(moneyBack)} would go back to the customer: your role cannot give refunds. Keep the refund at most ${money(balanceNow)}.`);
+    }
+    // Only the part above the balance is real money going back
+    const mode = moneyBack > 0 ? how : 'none';
+    setSaving(true);
+    try {
+      const { data } = await api(`/bookings/${booking.id}/cancel-people`, {
+        method: 'POST',
+        body: {
+          cancel_with: cancelWith,
+          cancel_without: cancelWithout,
+          cancel_tickets: tickets.map((t) => ({ id: t.id, people: ticketCount(t) })).filter((t) => t.people > 0),
+          final_amount: finalAmount,
+          reason: note,
+          refund: { mode, amount: moneyBack, method, reason: note },
+        },
+      });
+      toast(data.refund?.state === 'pending'
+        ? `${cancelled} cancelled · PhonePe refund of ${money(moneyBack)} started`
+        : `${cancelled} cancelled · balance ${money(newBalance)}${mode !== 'none' ? ` · ${money(moneyBack)} refunded` : ''}`);
+      onSaved?.();
+    } catch (err) {
+      setError(err.message);
+      setSaving(false);
+    }
+  };
+
+  const row = { display: 'flex', justifyContent: 'space-between', gap: 12, padding: '4px 0' };
+
+  return (
+    <Modal title={`Cancel people · ${booking.booking_ref}`} onClose={onClose}>
+      <form onSubmit={save}>
+        <div className="form">
+          <div className="field full">
+            <div className="field-info">
+              <b>{booking.customer_name}</b> booked <b>{people} people</b> · Paid <b>{money(netPaid)}</b>
+            </div>
+          </div>
+
+          {/* 1. How many */}
+          {hasTickets ? (
+            <div className="field full">
+              <label>1. How many people are cancelling?</label>
+              {tickets.map((t) => (
+                <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0' }}>
+                  <input
+                    type="number" min={0} max={Number(t.people)} placeholder="0" value={ticketCount(t) || ''} style={{ width: 80 }}
+                    aria-label={`People cancelling on ${t.label}`}
+                    onChange={(event) => {
+                      setTicketCounts((c) => ({ ...c, [t.id]: event.target.value }));
+                    }}
+                  />
+                  <span>of {t.people} × {t.label} ({money(t.price)} each)</span>
+                </div>
+              ))}
+            </div>
+          ) : mixed ? (
+            <>
+              <div className="field">
+                <label htmlFor="cp-with">1. People cancelling (with transport)</label>
+                <input id="cp-with" type="number" min={0} max={bookedWith} placeholder="0" value={cancelWith || ''} onChange={pickCount(setCancelWith, bookedWith)} />
+              </div>
+              <div className="field">
+                <label htmlFor="cp-without">People cancelling (without transport)</label>
+                <input id="cp-without" type="number" min={0} max={bookedWithout} placeholder="0" value={cancelWithout || ''} onChange={pickCount(setCancelWithout, bookedWithout)} />
+              </div>
+            </>
+          ) : (
+            <div className="field full">
+              <label htmlFor="cp-n">1. How many people are cancelling?</label>
+              <input
+                id="cp-n" type="number" min={0} max={people - 1} placeholder="0"
+                value={(bookedWith ? cancelWith : cancelWithout) || ''}
+                onChange={bookedWith ? pickCount(setCancelWith, bookedWith) : pickCount(setCancelWithout, bookedWithout)}
+              />
+            </div>
+          )}
+
+          {/* 2. Refund */}
+          <div className="field full">
+            <label htmlFor="cp-refund">2. Refund amount (₹)</label>
+            <input
+              id="cp-refund" type="number" min={0} max={maxRefund} step="0.01" placeholder="0"
+              value={refundTyped}
+              onChange={(event) => setRefundTyped(event.target.value)}
+            />
+            <small>
+              Leave empty and the balance stays {money(balanceNow)}. The refund comes off the balance
+              {balanceNow > 0 ? `; anything above ${money(balanceNow)} goes back to the customer` : ' and goes back to the customer'}.
+              {info.cancelPolicyNote ? ` (${info.cancelPolicyNote} → ${money(policyAmount)})` : ''}
+            </small>
+          </div>
+
+          {moneyBack > 0 && (
+            <>
+              <div className="field full">
+                <label>3. How will {money(moneyBack)} go back to the customer?</label>
+                {[
+                  ...(info.canPhonePe ? [['phonepe', 'PhonePe (back to the customer automatically)']] : []),
+                  ['manual', 'I will send it myself (UPI / cash / bank)'],
+                ].map(([value, text]) => (
+                  <label key={value} style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 'normal' }}>
+                    <input type="radio" name="cp-how" checked={how === value} onChange={() => setHow(value)} style={{ width: 'auto' }} />
+                    {text}
+                  </label>
+                ))}
+                {how === 'manual' && (
+                  <select value={method} onChange={(event) => setMethod(event.target.value)} style={{ marginTop: 6 }}>
+                    {PAYMENT_METHODS.filter((m) => m.value !== 'phonepe').map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                  </select>
+                )}
+              </div>
+            </>
+          )}
+
+          <div className="field full">
+            <label htmlFor="cp-note">Note (optional)</label>
+            <input id="cp-note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="e.g. Friend fell ill" />
+          </div>
+
+          {/* What happens */}
+          <div className="field full">
+            <div className="field-info">
+              <div style={row}><span>People on the booking</span><b>{people} → {Math.max(0, left)}</b></div>
+              <div style={row}><span>Balance now</span><b>{money(balanceNow)}</b></div>
+              <div style={row}><span>Refund</span><b>− {money(offBalance)}</b></div>
+              <div style={{ ...row, borderTop: '1px solid #ddd', marginTop: 4, paddingTop: 6 }}><span>Balance after</span><b>{money(newBalance)}</b></div>
+              {moneyBack > 0 && <div style={row}><span>Money back to the customer</span><b>{money(moneyBack)}</b></div>}
+            </div>
+          </div>
+
+          {error && <div className="form-error">{error}</div>}
+        </div>
+        <div className="modalfoot">
+          <button type="button" className="btn alt" onClick={onClose}>Close</button>
+          <button className="btn" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 /* ---------- Booking details ---------- */
 /* ---------- Online / offline booking ---------- */
 // Online = booked and paid on the website (it has a PhonePe order);
@@ -959,6 +1166,7 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [cancellingPeople, setCancellingPeople] = useState(false);
 
   const load = async () => {
     try {
@@ -1070,6 +1278,8 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
   const canRefund = user?.modules?.includes('payments') && info.refundable > 0;
   // Deleting removes its payments too, so it needs the Payments screen as well
   const canDelete = user?.modules?.includes('bookings') && user?.modules?.includes('payments');
+  // Some of the people on the booking cancel (not all: that is status Cancelled)
+  const canCancelPeople = Number(booking.people) > 1 && !['cancelled', 'transferred'].includes(booking.status);
 
   const checkRefund = async (refund) => {
     try {
@@ -1097,6 +1307,9 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
             <button className="btn alt" onClick={() => setEditing(true)}>Edit</button>
             {booking.status !== 'transferred' && (
               <button className="btn alt" onClick={() => setMoving(true)}>Change date</button>
+            )}
+            {canCancelPeople && (
+              <button className="btn alt" onClick={() => setCancellingPeople(true)}>Cancel people</button>
             )}
             {Number(booking.balance_amount) > 0 && booking.status !== 'cancelled' && (
               <button className="btn" onClick={() => setPaying(true)}>Collect balance</button>
@@ -1230,6 +1443,21 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }) {
           onClose={() => setRefunding(false)}
           onSaved={() => {
             setRefunding(false);
+            changed();
+          }}
+        />
+      )}
+
+      {cancellingPeople && (
+        <CancelPeopleModal
+          booking={booking}
+          priceWith={editStart.price_with}
+          priceWithout={editStart.price_without}
+          gstPercent={Number(lookups?.gstPercent ?? 5)}
+          canRefund={Boolean(user?.modules?.includes('payments'))}
+          onClose={() => setCancellingPeople(false)}
+          onSaved={() => {
+            setCancellingPeople(false);
             changed();
           }}
         />

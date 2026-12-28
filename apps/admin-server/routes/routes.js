@@ -123,6 +123,8 @@ router.post('/bookings', can('bookings'), controller.createBooking);
 router.patch('/bookings/:id', can('bookings'), controller.updateBooking);
 // Change date: moves the booking (and its seats) to another date of the trip
 router.post('/bookings/:id/move', can('bookings'), controller.moveBooking);
+// Some people of the booking cancel (a refund with it needs the Payments screen too)
+router.post('/bookings/:id/cancel-people', can('bookings'), controller.cancelBookingPeople);
 // Co-travellers: the names of the other people on a booking
 router.post('/bookings/:id/travellers', can('bookings'), controller.addBookingTraveller);
 router.patch('/booking-travellers/:id', can('bookings'), controller.updateBookingTraveller);

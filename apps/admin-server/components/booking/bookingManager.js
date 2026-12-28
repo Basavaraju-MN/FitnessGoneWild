@@ -354,6 +354,138 @@ async function updateBooking(admin, id, body) {
 }
 
 /**
+ * Some of the people on a booking cancel (e.g. booked 2, one drops out).
+ * The booking keeps going with fewer people: its seats go back to the trip
+ * date, and the office says what the customer pays in the end and how much
+ * goes back to them now.
+ *   body.cancel_with / cancel_without   people cancelling, with / without transport
+ *   body.final_amount   what the customer pays in the end (incl. GST): the
+ *                       people still going + any cancellation charge kept
+ *   body.refund         { mode: 'none' | 'manual' | 'phonepe', amount, method,
+ *                         reference, refunded_at, reason }
+ * Refunds are taken off a booking's total in the money reports (income =
+ * total − refunds), so the new total = final amount + every refund on it
+ * (earlier ones and this one); the balance stays total − paid.
+ */
+async function cancelPeople(admin, id, body = {}) {
+  const booking = await dbops.getBookingRow(id);
+  if (!booking) throw notFound('Booking not found');
+  if (booking.status === 'cancelled') throw badRequest('This booking is already cancelled');
+  if (booking.status === 'transferred') throw badRequest('This booking was transferred to a B2B vendor. Its people cannot be changed.');
+  const bookedWith = Number(booking.with_transport_people) || 0;
+  const bookedWithout = Number(booking.without_transport_people) || 0;
+  const whole = (n) => Number.isInteger(n) && n >= 0;
+
+  // A booking with price options ("2 × Bangalore to Bangalore"): people
+  // cancel from each option (body.cancel_tickets: [{ id, people }])
+  const tickets = (await dbops.getBookingTicketOptions([booking.id])).get(booking.id) || [];
+  const ticketChanges = [];
+  let cancelWith = 0;
+  let cancelWithout = 0;
+  if (tickets.length) {
+    const asked = new Map((Array.isArray(body.cancel_tickets) ? body.cancel_tickets : [])
+      .map((t) => [Number(t?.id), Number(t?.people || 0)]));
+    for (const ticket of tickets) {
+      const n = asked.get(Number(ticket.id)) || 0;
+      if (!whole(n)) throw badRequest('People cancelling: whole numbers');
+      if (n > Number(ticket.people)) throw badRequest(`Only ${ticket.people} people are booked on ${ticket.label}`);
+      if (!n) continue;
+      ticketChanges.push({ id: ticket.id, label: ticket.label, n, left: Number(ticket.people) - n });
+      if (Number(ticket.with_transport)) cancelWith += n;
+      else cancelWithout += n;
+    }
+  } else {
+    cancelWith = Number(body.cancel_with || 0);
+    cancelWithout = Number(body.cancel_without || 0);
+    if (![cancelWith, cancelWithout].every(whole)) throw badRequest('People cancelling: whole numbers');
+  }
+  if (cancelWith > bookedWith) throw badRequest(`Only ${bookedWith} people are booked with transport`);
+  if (cancelWithout > bookedWithout) throw badRequest(`Only ${bookedWithout} people are booked without transport`);
+  const cancelled = cancelWith + cancelWithout;
+  const people = Number(booking.people);
+  if (cancelled < 1) throw badRequest('Choose how many people are cancelling');
+  if (cancelled >= people) throw badRequest('Everyone is cancelling: set the booking status to Cancelled instead');
+
+  const finalAmount = toMoney(body.final_amount);
+  if (!(finalAmount >= 0) || String(body.final_amount ?? '').trim() === '') throw badRequest('Enter what the customer pays in the end');
+
+  const { refundInfo: info } = await refundManager.getRefundsForBooking(booking);
+  const refund = body.refund || {};
+  const refundMode = ['manual', 'phonepe'].includes(refund.mode) ? refund.mode : 'none';
+  const refundNow = refundMode === 'none' ? 0 : toMoney(refund.amount);
+  if (refundMode !== 'none' && !(refundNow > 0)) throw badRequest('Enter the refund amount, or choose No refund');
+  // A refund needs the Payments screen too (as the Refund button)
+  if (refundNow && !require('../permission/permissionManager').rolesFor('payments').includes(admin?.role)) {
+    throw badRequest('Your role cannot give refunds: choose No refund and ask someone with the Payments screen');
+  }
+  if (refundNow > info.refundable + 0.009) throw badRequest(`Only ₹${info.refundable} can be refunded on this booking`);
+  if (refundMode === 'phonepe' && refundNow > info.phonepeRefundable + 0.009) {
+    throw badRequest(`Only ₹${info.phonepeRefundable} can go back through PhonePe`);
+  }
+
+  // Paid so far, minus refunds already given or in process
+  const paid = Number(booking.amount_paid);
+  const netPaid = info.refundable;
+  const extra = toMoney(netPaid - finalAmount - refundNow);
+  if (extra > 0.009) {
+    throw badRequest(`The customer has paid ₹${netPaid}. With a final amount of ₹${finalAmount} they get ₹${toMoney(netPaid - finalAmount)} back: `
+      + 'refund that, or make the final amount bigger (e.g. a cancellation charge).');
+  }
+  const earlierRefunds = toMoney(paid - netPaid);
+  const amount = toMoney(finalAmount + earlierRefunds + refundNow);
+
+  const withT = bookedWith - cancelWith;
+  const withoutT = bookedWithout - cancelWithout;
+  const data = {
+    people: people - cancelled,
+    with_transport_people: withT,
+    without_transport_people: withoutT,
+    travel_mode: withT && withoutT ? 'mixed' : withT ? 'with_transport' : 'without_transport',
+    amount,
+    balance_amount: toMoney(amount - paid),
+    payment_status: paymentStatusFor(amount, paid),
+  };
+  if (!withT) data.pickup_point_id = null; // nobody left with transport: no pickup
+  await dbops.updateBooking(booking.id, data);
+  // The price options keep the people still going (an option with nobody left goes)
+  for (const change of ticketChanges) {
+    if (change.left > 0) await executeQuery('UPDATE booking_ticket_options SET people = ? WHERE id = ?', [change.left, change.id]);
+    else await executeQuery('DELETE FROM booking_ticket_options WHERE id = ?', [change.id]);
+  }
+
+  // Their seats go back to the trip date
+  if (isActiveBooking(booking.status)) await dbops.changeDepartureSeats(booking.departure_id, -cancelled);
+
+  const reason = String(refund.reason || body.reason || '').trim().slice(0, 300);
+  await logActivity(admin, 'update', 'booking', booking.id,
+    `${cancelled} of ${people} people cancelled (${ticketChanges.length
+      ? ticketChanges.map((c) => `${c.n} × ${c.label}`).join(', ')
+      : `${cancelWith} with / ${cancelWithout} without transport`}); `
+    + `pays ₹${finalAmount} in the end; total ₹${booking.amount} → ₹${amount}${refundNow ? `; refund ₹${refundNow} (${refundMode})` : ''}${reason ? ` · ${reason}` : ''}`);
+
+  await invoiceStore.ensureInvoice(booking.id, admin.id, { force: true }).catch((error) =>
+    console.error('Invoice save failed:', error?.message || error));
+
+  // The refund last: the booking is already changed if it fails (it can be
+  // given again with Refund on the booking)
+  if (!refundNow) return { id: booking.id, refund: null };
+  try {
+    const result = await refundManager.createRefund(admin, booking.id, {
+      mode: refundMode,
+      amount: refundNow,
+      method: refund.method,
+      reference: refund.reference,
+      refunded_at: refund.refunded_at || undefined,
+      reason: reason || `${cancelled} of ${people} people cancelled`,
+    });
+    return { id: booking.id, refund: result };
+  } catch (error) {
+    throw badRequest(`The ${cancelled} people were removed from the booking, but the refund failed: ${error.message}. `
+      + 'Give it again with Refund on this booking.');
+  }
+}
+
+/**
  * Deletes a booking everywhere (e.g. the customer cancelled): its payments,
  * refunds, tickets, invoices, WhatsApp messages and website payment record.
  * Its seats go back to the trip date and the coupon use is given back. The
@@ -676,6 +808,7 @@ module.exports = {
   getBooking,
   createBooking,
   updateBooking,
+  cancelPeople,
   moveBooking,
   deleteBooking,
   addBookingPayment,

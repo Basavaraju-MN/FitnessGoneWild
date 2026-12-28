@@ -544,6 +544,16 @@ exports.deleteBatch = async (req, res, next) => {
   }
 };
 
+// Some of the booking's people cancel (fewer people, new total, refund)
+exports.cancelBookingPeople = async (req, res, next) => {
+  try {
+    const data = await bookingManager.cancelPeople(req.admin, idParam(req), req.body || {});
+    return res.status(200).json({ success: true, message: 'People cancelled', data });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 exports.moveBooking = async (req, res, next) => {
   try {
     const data = await bookingManager.moveBooking(req.admin, idParam(req), req.body || {});
