@@ -256,7 +256,7 @@ const sqlqueries = {
   createPriceOption: 'INSERT INTO trip_price_options SET ?',
   updatePriceOption: 'UPDATE trip_price_options SET ? WHERE id = ? AND trip_id = ?',
   // Price options a booking was made with
-  bookingTicketOptions: 'SELECT booking_id, option_id, label, price, people, with_transport FROM booking_ticket_options WHERE booking_id IN (?) ORDER BY id',
+  bookingTicketOptions: 'SELECT id, booking_id, option_id, label, price, people, with_transport FROM booking_ticket_options WHERE booking_id IN (?) ORDER BY id',
   addBookingTicketOptions: 'INSERT INTO booking_ticket_options (booking_id, option_id, label, price, people, with_transport) VALUES ?',
   createTripInclusions: 'INSERT INTO inclusion_exclusion (trip_id, inclusion, exclusion) VALUES (?, ?, ?)',
 

@@ -26,8 +26,9 @@ const CONFETTI_COLOURS = ['#f28c28', '#ffad4d', '#4E8C3F', '#ffffff', '#e94f64',
 const SNOW_EDGE = 'rgba(96, 156, 184, 0.75)';
 const SNOW_CRYSTAL = 'rgba(120, 178, 204, 0.9)';
 
+// New Year: snow and confetti fall together (about 55 % snow)
 function makeParticle(season, width, height, fromTop) {
-  const confetti = season === 'newyear';
+  const confetti = season === 'newyear' && Math.random() < 0.45;
   return {
     x: Math.random() * width,
     y: fromTop ? -20 - Math.random() * 60 : Math.random() * height,
@@ -40,6 +41,7 @@ function makeParticle(season, width, height, fromTop) {
     spinSpeed: (Math.random() - 0.5) * (confetti ? 0.12 : 0.02),
     colour: confetti ? CONFETTI_COLOURS[Math.floor(Math.random() * CONFETTI_COLOURS.length)] : '#ffffff',
     alpha: confetti ? 0.85 : 0.7 + Math.random() * 0.3,
+    confetti,
   };
 }
 
@@ -64,7 +66,7 @@ function FallingCanvas({ season }) {
     resize();
 
     const phone = width < 700;
-    const count = season === 'newyear' ? (phone ? 22 : 40) : (phone ? 35 : 70);
+    const count = season === 'newyear' ? (phone ? 40 : 75) : (phone ? 35 : 70);
     let particles = Array.from({ length: count }, () => makeParticle(season, width, height, false));
     const startedAt = performance.now();
     let frame = 0;
@@ -86,7 +88,7 @@ function FallingCanvas({ season }) {
         }
         ctx.globalAlpha = p.alpha;
         ctx.fillStyle = p.colour;
-        if (season === 'newyear') {
+        if (p.confetti) {
           // a small paper strip turning as it falls
           ctx.save();
           ctx.translate(p.x, p.y);
@@ -244,6 +246,173 @@ function Fireworks({ onDone }) {
   return <canvas ref={canvasRef} className="festive-canvas fireworks" aria-hidden="true" />;
 }
 
+/* ---------------- Party poppers (New Year) ---------------- */
+
+const POPPER_COLOURS = ['#f28c28', '#ffad4d', '#ffd166', '#4E8C3F', '#80ed99', '#e94f64', '#3fa7d6', '#b388ff', '#ffffff'];
+const POP_MS = 1700; // how long the popper cone shows
+
+// Each change of `shot` fires both poppers: paper strips, dots and curly
+// streamers blast up and in from the left and right edges, then flutter down
+function PartyPoppers({ shot }) {
+  const canvasRef = useRef(null);
+  const pieces = useRef([]);
+  const flashes = useRef([]);
+  const frame = useRef(0);
+  const [cones, setCones] = useState(0);
+
+  useEffect(() => {
+    if (!shot) return undefined;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!ctx) return undefined;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const phone = width < 700;
+    const perSide = phone ? 70 : 130;
+    // strong enough to reach the top third and the middle of the screen
+    const power = Math.min(height, 1000) / 32;
+    const originY = height * 0.72;
+    const startedAt = performance.now();
+    [1, -1].forEach((dir) => {
+      const originX = dir === 1 ? 14 : width - 14;
+      flashes.current.push({ x: originX, y: originY, dir, at: startedAt });
+      for (let i = 0; i < perSide; i += 1) {
+        // aimed up and towards the middle, a wide cone
+        const angle = (-Math.PI / 2) + dir * (0.3 + Math.random() * 0.85);
+        const speed = power * (0.6 + Math.random() * 0.65);
+        const r = Math.random();
+        pieces.current.push({
+          x: originX + (Math.random() - 0.5) * 8,
+          y: originY + (Math.random() - 0.5) * 8,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          kind: r < 0.55 ? 'strip' : r < 0.8 ? 'dot' : 'streamer',
+          size: 4 + Math.random() * 5,
+          spin: Math.random() * Math.PI,
+          spinSpeed: (Math.random() - 0.5) * 0.3,
+          wobble: Math.random() * Math.PI * 2,
+          colour: POPPER_COLOURS[Math.floor(Math.random() * POPPER_COLOURS.length)],
+          life: 1,
+        });
+      }
+    });
+    setCones((n) => n + 1);
+
+    let last = startedAt;
+    const draw = (now) => {
+      // in 60 fps frames, so a slow phone gets the same blast
+      const k = Math.min(3, Math.max(0.2, (now - last) / 16.67));
+      last = now;
+      ctx.clearRect(0, 0, width, height);
+
+      // the bang: a bright flash and sparks at each popper for a moment
+      const fl = flashes.current;
+      for (let i = fl.length - 1; i >= 0; i -= 1) {
+        const f = fl[i];
+        const t = (now - f.at) / 320;
+        if (t >= 1) { fl.splice(i, 1); continue; }
+        const radius = 18 + t * 70;
+        const glow = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, radius);
+        glow.addColorStop(0, `rgba(255, 246, 200, ${0.95 * (1 - t)})`);
+        glow.addColorStop(0.4, `rgba(255, 190, 80, ${0.6 * (1 - t)})`);
+        glow.addColorStop(1, 'rgba(255, 140, 40, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(255, 220, 120, ${1 - t})`;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let s = 0; s < 9; s += 1) {
+          const a = (-Math.PI / 2) + f.dir * (0.2 + (s / 8) * 1.1);
+          const r1 = 20 + t * 60;
+          const r2 = r1 + 26 * (1 - t);
+          ctx.moveTo(f.x + Math.cos(a) * r1, f.y + Math.sin(a) * r1);
+          ctx.lineTo(f.x + Math.cos(a) * r2, f.y + Math.sin(a) * r2);
+        }
+        ctx.stroke();
+      }
+
+      const list = pieces.current;
+      const drag = Math.pow(0.96, k);
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const p = list[i];
+        p.vx *= drag; // air drag: a fast blast, then it floats
+        p.vy = p.vy * drag + 0.2 * k; // gravity
+        if (p.vy > 2.4) p.vy = 2.4; // paper falls slowly
+        p.wobble += 0.12 * k;
+        p.x += (p.vx + (p.vy > 0 ? Math.sin(p.wobble) * 0.9 : 0)) * k;
+        p.y += p.vy * k;
+        p.spin += p.spinSpeed * k;
+        if (p.y > height - 60) p.life -= 0.02 * k; // fade near the bottom
+        if (p.life <= 0 || p.y > height + 30) { list.splice(i, 1); continue; }
+
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.spin);
+        if (p.kind === 'strip') {
+          // turning in 3D: its width shrinks and grows
+          ctx.fillStyle = p.colour;
+          const w = p.size * Math.abs(Math.cos(p.wobble));
+          ctx.fillRect(-w / 2, -p.size, w + 0.6, p.size * 2);
+        } else if (p.kind === 'dot') {
+          ctx.fillStyle = p.colour;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size / 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // a curly paper streamer
+          ctx.strokeStyle = p.colour;
+          ctx.lineWidth = 2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let s = 0; s <= 14; s += 1) {
+            const yy = -p.size * 2 + (s / 14) * p.size * 4;
+            const xx = Math.sin(s * 0.9 + p.wobble) * p.size * 0.5;
+            if (s === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+      frame.current = list.length || fl.length ? requestAnimationFrame(draw) : 0;
+    };
+    // a new shot while one is still flying: restart the loop with this size
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(draw);
+    return undefined;
+  }, [shot]);
+
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+
+  // The cones show for a moment, then go
+  useEffect(() => {
+    if (!cones) return undefined;
+    const timer = window.setTimeout(() => setCones(0), POP_MS);
+    return () => window.clearTimeout(timer);
+  }, [cones]);
+
+  return (
+    <>
+      <canvas ref={canvasRef} className="festive-canvas poppers" aria-hidden="true" />
+      {cones > 0 && (
+        <div key={cones} aria-hidden="true">
+          <span className="festive-popper left">🎉</span>
+          <span className="festive-popper right">🎉</span>
+        </div>
+      )}
+    </>
+  );
+}
+
 /* ---------------- Lights under the header ---------------- */
 
 const BULB_COLOURS = ['red', 'gold', 'green', 'blue'];
@@ -322,7 +491,16 @@ const countdownText = (ms) => {
   return `${two(Math.floor(s / 3600))}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}`;
 };
 
-function Greeting({ season, clock, onMidnight, music }) {
+function PopButton({ onPop, round = false }) {
+  if (!onPop) return null;
+  return (
+    <button type="button" className={`festive-pop ${round ? 'round' : ''}`} onClick={onPop} aria-label="Pop a party popper" title="Pop!">
+      <span aria-hidden="true">🎉</span>{!round && ' Pop!'}
+    </button>
+  );
+}
+
+function Greeting({ season, clock, onMidnight, music, onPop }) {
   const [open, setOpen] = useState(() => !wasClosed(season));
   const [, tick] = useState(0);
   const year = newYearNumber();
@@ -346,9 +524,11 @@ function Greeting({ season, clock, onMidnight, music }) {
 
   // Card closed: the Christmas tree stays (it is decoration, not a message)
   if (!open) {
-    return season === 'christmas'
-      ? <div className="festive-corner christmas only-tree"><ChristmasTree /><MusicToggle music={music} round /></div>
-      : null;
+    if (season === 'christmas') {
+      return <div className="festive-corner christmas only-tree"><ChristmasTree /><MusicToggle music={music} round /></div>;
+    }
+    // New Year: a small round 🎉 stays, to pop again
+    return onPop ? <div className="festive-corner newyear only-pop"><PopButton onPop={onPop} round /></div> : null;
   }
   const close = () => {
     setOpen(false);
@@ -367,7 +547,7 @@ function Greeting({ season, clock, onMidnight, music }) {
     ? { icon: '🎄', title: 'Merry Christmas!', text: 'Celebrate the holidays in the hills with us.', cta: 'See December treks' }
     : counting
       ? { icon: '⏳', title: `Countdown to ${year}`, text: null, cta: 'Plan your first trek' }
-      : { icon: '🎉', title: `Happy New Year ${year}!`, text: 'Start the year on a summit.', cta: 'Plan your first trek' };
+      : { icon: '🥳', title: 'Happy New Year', text: 'Start the year on a summit.', cta: 'Plan your first trek' };
 
   return (
     <div className={`festive-corner ${season}`}>
@@ -376,12 +556,14 @@ function Greeting({ season, clock, onMidnight, music }) {
         <span className="festive-icon" aria-hidden="true">{g.icon}</span>
         <div>
           <strong>{g.title}</strong>
+          {season === 'newyear' && !counting && <span className="festive-year">{year}</span>}
           {counting
             ? <p className="festive-countdown">{countdownText(left)}</p>
             : <p>{g.text}</p>}
           <div className="festive-actions">
             <a href="/#trips" onClick={goToTrips}>{g.cta} →</a>
             {season === 'christmas' && <MusicToggle music={music} />}
+            {season === 'newyear' && <PopButton onPop={onPop} />}
           </div>
         </div>
         <button type="button" className="festive-close" onClick={close} aria-label="Close greeting">×</button>
@@ -410,7 +592,28 @@ export default function Festive({ season, musicAllowed = true }) {
     const since = clock() - newYearMidnight(newYearNumber());
     return since >= 0 && since < 10 * 60 * 1000;
   });
-  const startFireworks = useCallback(() => { if (!calm) setFireworks(true); }, [calm]);
+  // Party poppers (New Year): a second after the visitor arrives, at
+  // midnight with the fireworks, and from the 🎉 Pop button
+  const poppers = season === 'newyear' && !calm;
+  const [shot, setShot] = useState(0);
+  const pop = useCallback(() => setShot((n) => n + 1), []);
+  // ...and again every 30 seconds while the visitor is on the page (not
+  // while the tab is in the background)
+  useEffect(() => {
+    if (!poppers) return undefined;
+    const first = window.setTimeout(pop, 1100);
+    const again = window.setInterval(() => { if (!document.hidden) pop(); }, 30000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(again);
+    };
+  }, [poppers, pop]);
+
+  const startFireworks = useCallback(() => {
+    if (calm) return;
+    setFireworks(true);
+    pop();
+  }, [calm, pop]);
   const stopFireworks = useCallback(() => setFireworks(false), []);
 
   // Christmas music: off until the visitor presses the music button.
@@ -457,7 +660,8 @@ export default function Festive({ season, musicAllowed = true }) {
       <HeaderLights />
       {!calm && <FallingCanvas season={season} />}
       {fireworks && <Fireworks onDone={stopFireworks} />}
-      <Greeting season={season} clock={clock} onMidnight={startFireworks} music={music} />
+      {poppers && <PartyPoppers shot={shot} />}
+      <Greeting season={season} clock={clock} onMidnight={startFireworks} music={music} onPop={poppers ? pop : null} />
     </>
   );
 }

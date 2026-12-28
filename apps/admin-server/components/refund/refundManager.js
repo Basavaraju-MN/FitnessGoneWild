@@ -47,6 +47,9 @@ async function refundInfo(booking, refunds) {
     policyPercent: policy.percent,
     policyNote: policy.note,
     suggested: policy.percent == null ? null : toMoney(Math.min(refundable, (paid * policy.percent) / 100)),
+    // The policy if someone cancelled today (Cancel persons on an active booking)
+    cancelPolicyPercent: policyFor(booking.trek_start_date).percent,
+    cancelPolicyNote: policyFor(booking.trek_start_date).note,
   };
 }
 
